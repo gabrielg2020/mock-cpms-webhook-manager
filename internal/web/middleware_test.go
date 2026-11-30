@@ -17,7 +17,7 @@ import (
 func newLoggedApplication(t *testing.T, healthCheck HealthCheck) (*Application, *bytes.Buffer) {
 	t.Helper()
 	var logs bytes.Buffer
-	app, err := New(Options{Logger: slog.New(slog.NewJSONHandler(&logs, nil)), HealthCheck: healthCheck, Database: newTestDatabase(t), SecureCookies: true})
+	app, err := New(Options{Logger: slog.New(slog.NewJSONHandler(&logs, nil)), HealthCheck: healthCheck, Database: newTestDatabase(t), Secrets: testSecrets(t), SecureCookies: true})
 	if err != nil {
 		t.Fatalf("create application: %v", err)
 	}

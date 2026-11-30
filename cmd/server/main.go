@@ -60,6 +60,7 @@ func main() {
 		Logger:        logger,
 		HealthCheck:   db.PingContext,
 		Database:      db,
+		Secrets:       secrets,
 		SecureCookies: cfg.SecureCookies,
 	})
 	if err != nil {

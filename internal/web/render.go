@@ -80,6 +80,18 @@ func (app *Application) problem(w http.ResponseWriter, r *http.Request, status i
 	app.render(w, r, status, "problem", problemPage{Heading: heading, Detail: detail})
 }
 
+// forbidden is for a signed-in user who asks for something their role does not allow.
+func (app *Application) forbidden(w http.ResponseWriter, r *http.Request) {
+	user, _ := userFrom(r.Context())
+	app.logger.Warn("access denied",
+		"request_id", requestIDFrom(r.Context()),
+		"user_id", user.ID,
+		"method", r.Method,
+		"path", r.URL.Path,
+	)
+	app.problem(w, r, http.StatusForbidden, "You do not have permission to use this page", "If you think you should have access, ask an administrator.")
+}
+
 func writePage(w http.ResponseWriter, status int, rendered *bytes.Buffer) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
