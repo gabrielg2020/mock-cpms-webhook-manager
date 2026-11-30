@@ -1,0 +1,54 @@
+{{ define "webhook-fields" }}
+{{ $urlError := .Errors.For "url" }}
+<div class="govuk-form-group{{ if $urlError }} govuk-form-group--error{{ end }}">
+  <label class="govuk-label govuk-label--m" for="url">Destination URL</label>
+  <div id="url-hint" class="govuk-hint">Where CPMS sends the events. It must start with https://</div>
+  {{ if $urlError }}
+  <p id="url-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $urlError }}</p>
+  {{ end }}
+  <input class="govuk-input{{ if $urlError }} govuk-input--error{{ end }}" id="url" name="url" type="url" value="{{ .URL }}" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="url-hint{{ if $urlError }} url-error{{ end }}">
+</div>
+
+{{ $eventsError := .Errors.For "events" }}
+<div class="govuk-form-group{{ if $eventsError }} govuk-form-group--error{{ end }}">
+  <fieldset class="govuk-fieldset" aria-describedby="events-hint{{ if $eventsError }} events-error{{ end }}">
+    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">Events to send</legend>
+    <div id="events-hint" class="govuk-hint">Select all that apply.</div>
+    {{ if $eventsError }}
+    <p id="events-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $eventsError }}</p>
+    {{ end }}
+    <div class="govuk-checkboxes" data-module="govuk-checkboxes">
+      {{ range $index, $event := .Events }}
+      {{ $id := "events" }}{{ if $index }}{{ $id = printf "events-%d" $index }}{{ end }}
+      <div class="govuk-checkboxes__item">
+        <input class="govuk-checkboxes__input" id="{{ $id }}" name="events" type="checkbox" value="{{ $event.ID }}"{{ if $event.Checked }} checked{{ end }} aria-describedby="{{ $id }}-item-hint">
+        <label class="govuk-label govuk-checkboxes__label" for="{{ $id }}">{{ $event.Code }}</label>
+        <div id="{{ $id }}-item-hint" class="govuk-hint govuk-checkboxes__hint">{{ $event.Description }}</div>
+      </div>
+      {{ end }}
+    </div>
+  </fieldset>
+</div>
+
+{{ $activeError := .Errors.For "active" }}
+<div class="govuk-form-group{{ if $activeError }} govuk-form-group--error{{ end }}">
+  <fieldset class="govuk-fieldset"{{ if $activeError }} aria-describedby="active-error"{{ end }}>
+    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">Status</legend>
+    {{ if $activeError }}
+    <p id="active-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $activeError }}</p>
+    {{ end }}
+    <div class="govuk-radios" data-module="govuk-radios">
+      <div class="govuk-radios__item">
+        <input class="govuk-radios__input" id="active" name="active" type="radio" value="1"{{ if eq .Active "1" }} checked{{ end }} aria-describedby="active-item-hint">
+        <label class="govuk-label govuk-radios__label" for="active">Active</label>
+        <div id="active-item-hint" class="govuk-hint govuk-radios__hint">CPMS sends the selected events to the destination URL.</div>
+      </div>
+      <div class="govuk-radios__item">
+        <input class="govuk-radios__input" id="active-1" name="active" type="radio" value="0"{{ if eq .Active "0" }} checked{{ end }} aria-describedby="active-1-item-hint">
+        <label class="govuk-label govuk-radios__label" for="active-1">Inactive</label>
+        <div id="active-1-item-hint" class="govuk-hint govuk-radios__hint">Nothing is sent.</div>
+      </div>
+    </div>
+  </fieldset>
+</div>
+{{ end }}

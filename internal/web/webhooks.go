@@ -32,9 +32,11 @@ type webhookListPage struct {
 }
 
 type webhookDetailPage struct {
+	Notice         string
 	Webhook        webhookSummary
 	Events         []store.ListWebhookEventTypesRow
 	SecretLastFour string
+	MayViewSecret  bool
 	UpdatedOn      string
 }
 
@@ -100,18 +102,29 @@ func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	app.render(w, r, http.StatusOK, "webhook", webhookDetailPage{
-		Webhook: webhookSummary{
-			ID:           row.ID,
-			Team:         row.TeamName,
-			Environment:  row.EnvironmentName,
-			IsProduction: row.IsProduction == 1,
-			URL:          row.URL,
-			Active:       row.Active == 1,
-		},
+		Notice:         app.sessions.PopString(r.Context(), sessionNotice),
+		Webhook:        summaryOf(row),
 		Events:         events,
 		SecretLastFour: row.SecretLast4,
+		MayViewSecret:  authz.Allowed(user.Subject, authz.ViewSecret, targetOf(row)),
 		UpdatedOn:      displayDate(row.UpdatedAt),
 	})
+}
+
+func summaryOf(row store.GetWebhookRow) webhookSummary {
+	return webhookSummary{
+		ID:           row.ID,
+		Team:         row.TeamName,
+		Environment:  row.EnvironmentName,
+		IsProduction: row.IsProduction == 1,
+		URL:          row.URL,
+		Active:       row.Active == 1,
+	}
+}
+
+// targetOf is what the policy is asked about when someone wants to act on this webhook.
+func targetOf(row store.GetWebhookRow) authz.WebhookTarget {
+	return authz.WebhookTarget{TeamID: row.TeamID, IsProduction: row.IsProduction == 1}
 }
 
 // findWebhook runs the query for what this user may see, then asks the policy as well.
