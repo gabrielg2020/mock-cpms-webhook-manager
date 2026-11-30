@@ -41,11 +41,13 @@ SELECT
   webhooks.id,
   webhooks.team_id,
   teams.name AS team_name,
+  webhooks.environment_id,
   environments.name AS environment_name,
   environments.is_production,
   webhooks.url,
   webhooks.active,
   webhooks.secret_last4,
+  webhooks.version,
   webhooks.updated_at
 FROM
   webhooks
@@ -60,11 +62,13 @@ SELECT
   webhooks.id,
   webhooks.team_id,
   teams.name AS team_name,
+  webhooks.environment_id,
   environments.name AS environment_name,
   environments.is_production,
   webhooks.url,
   webhooks.active,
   webhooks.secret_last4,
+  webhooks.version,
   webhooks.updated_at
 FROM
   webhooks
@@ -77,6 +81,7 @@ WHERE
   AND webhooks.team_id = ?;
 -- name: ListWebhookEventTypes :many
 SELECT
+  event_types.id,
   event_types.code,
   event_types.description
 FROM
@@ -106,3 +111,29 @@ RETURNING id;
 -- name: AddWebhookEvent :exec
 INSERT INTO webhook_events (webhook_id, event_type_id)
 VALUES (?, ?);
+-- name: UpdateWebhook :execrows
+-- Changes nothing unless the webhook is still the one that was checked: the same team
+-- and environment, at the version the form was drawn from.
+UPDATE webhooks
+SET
+  url = ?,
+  active = ?,
+  version = version + 1,
+  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+  updated_by = ?
+WHERE
+  id = ?
+  AND team_id = ?
+  AND environment_id = ?
+  AND version = ?;
+-- name: DeleteWebhookEvents :exec
+DELETE FROM webhook_events
+WHERE
+  webhook_id = ?;
+-- name: DeleteWebhook :execrows
+-- Deletes nothing unless the webhook is still the one that was checked.
+DELETE FROM webhooks
+WHERE
+  id = ?
+  AND team_id = ?
+  AND environment_id = ?;
