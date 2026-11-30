@@ -58,16 +58,52 @@ func (q *Queries) CreateWebhook(ctx context.Context, arg CreateWebhookParams) (i
 	return id, err
 }
 
+const deleteWebhook = `-- name: DeleteWebhook :execrows
+DELETE FROM webhooks
+WHERE
+  id = ?
+  AND team_id = ?
+  AND environment_id = ?
+`
+
+type DeleteWebhookParams struct {
+	ID            int64
+	TeamID        int64
+	EnvironmentID int64
+}
+
+// Deletes nothing unless the webhook is still the one that was checked.
+func (q *Queries) DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteWebhook, arg.ID, arg.TeamID, arg.EnvironmentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteWebhookEvents = `-- name: DeleteWebhookEvents :exec
+DELETE FROM webhook_events
+WHERE
+  webhook_id = ?
+`
+
+func (q *Queries) DeleteWebhookEvents(ctx context.Context, webhookID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteWebhookEvents, webhookID)
+	return err
+}
+
 const getWebhook = `-- name: GetWebhook :one
 SELECT
   webhooks.id,
   webhooks.team_id,
   teams.name AS team_name,
+  webhooks.environment_id,
   environments.name AS environment_name,
   environments.is_production,
   webhooks.url,
   webhooks.active,
   webhooks.secret_last4,
+  webhooks.version,
   webhooks.updated_at
 FROM
   webhooks
@@ -83,11 +119,13 @@ type GetWebhookRow struct {
 	ID              int64
 	TeamID          int64
 	TeamName        string
+	EnvironmentID   int64
 	EnvironmentName string
 	IsProduction    int64
 	URL             string
 	Active          int64
 	SecretLast4     string
+	Version         int64
 	UpdatedAt       string
 }
 
@@ -98,11 +136,13 @@ func (q *Queries) GetWebhook(ctx context.Context, id int64) (GetWebhookRow, erro
 		&i.ID,
 		&i.TeamID,
 		&i.TeamName,
+		&i.EnvironmentID,
 		&i.EnvironmentName,
 		&i.IsProduction,
 		&i.URL,
 		&i.Active,
 		&i.SecretLast4,
+		&i.Version,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -113,11 +153,13 @@ SELECT
   webhooks.id,
   webhooks.team_id,
   teams.name AS team_name,
+  webhooks.environment_id,
   environments.name AS environment_name,
   environments.is_production,
   webhooks.url,
   webhooks.active,
   webhooks.secret_last4,
+  webhooks.version,
   webhooks.updated_at
 FROM
   webhooks
@@ -139,11 +181,13 @@ type GetWebhookForTeamRow struct {
 	ID              int64
 	TeamID          int64
 	TeamName        string
+	EnvironmentID   int64
 	EnvironmentName string
 	IsProduction    int64
 	URL             string
 	Active          int64
 	SecretLast4     string
+	Version         int64
 	UpdatedAt       string
 }
 
@@ -154,11 +198,13 @@ func (q *Queries) GetWebhookForTeam(ctx context.Context, arg GetWebhookForTeamPa
 		&i.ID,
 		&i.TeamID,
 		&i.TeamName,
+		&i.EnvironmentID,
 		&i.EnvironmentName,
 		&i.IsProduction,
 		&i.URL,
 		&i.Active,
 		&i.SecretLast4,
+		&i.Version,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -190,6 +236,7 @@ func (q *Queries) GetWebhookSecret(ctx context.Context, arg GetWebhookSecretPara
 
 const listWebhookEventTypes = `-- name: ListWebhookEventTypes :many
 SELECT
+  event_types.id,
   event_types.code,
   event_types.description
 FROM
@@ -202,21 +249,16 @@ ORDER BY
   event_types.code
 `
 
-type ListWebhookEventTypesRow struct {
-	Code        string
-	Description string
-}
-
-func (q *Queries) ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]ListWebhookEventTypesRow, error) {
+func (q *Queries) ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]EventType, error) {
 	rows, err := q.db.QueryContext(ctx, listWebhookEventTypes, webhookID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListWebhookEventTypesRow
+	var items []EventType
 	for rows.Next() {
-		var i ListWebhookEventTypesRow
-		if err := rows.Scan(&i.Code, &i.Description); err != nil {
+		var i EventType
+		if err := rows.Scan(&i.ID, &i.Code, &i.Description); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -352,4 +394,47 @@ func (q *Queries) ListWebhooksForTeam(ctx context.Context, teamID int64) ([]List
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateWebhook = `-- name: UpdateWebhook :execrows
+UPDATE webhooks
+SET
+  url = ?,
+  active = ?,
+  version = version + 1,
+  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+  updated_by = ?
+WHERE
+  id = ?
+  AND team_id = ?
+  AND environment_id = ?
+  AND version = ?
+`
+
+type UpdateWebhookParams struct {
+	URL           string
+	Active        int64
+	UpdatedBy     sql.NullInt64
+	ID            int64
+	TeamID        int64
+	EnvironmentID int64
+	Version       int64
+}
+
+// Changes nothing unless the webhook is still the one that was checked: the same team
+// and environment, at the version the form was drawn from.
+func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateWebhook,
+		arg.URL,
+		arg.Active,
+		arg.UpdatedBy,
+		arg.ID,
+		arg.TeamID,
+		arg.EnvironmentID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

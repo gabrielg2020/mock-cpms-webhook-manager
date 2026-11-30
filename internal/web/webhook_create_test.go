@@ -221,16 +221,19 @@ func TestAMemberAddsAWebhook(t *testing.T) {
 		t.Error("the webhook is not subscribed to exactly the two events that were ticked")
 	}
 
-	var action, entity, auditedBy, address, requestID string
+	var action, entity, detail, auditedBy, address, requestID string
 	audit := db.QueryRowContext(t.Context(), `
-		SELECT audit_log.action, audit_log.entity, users.email, audit_log.ip_address, audit_log.request_id
+		SELECT audit_log.action, audit_log.entity, audit_log.detail, users.email, audit_log.ip_address, audit_log.request_id
 		FROM audit_log JOIN users ON users.id = audit_log.user_id
 		WHERE audit_log.entity_id = ?`, id)
-	if err := audit.Scan(&action, &entity, &auditedBy, &address, &requestID); err != nil {
+	if err := audit.Scan(&action, &entity, &detail, &auditedBy, &address, &requestID); err != nil {
 		t.Fatalf("read the audit entry: %v", err)
 	}
 	if action != "webhook.created" || entity != "webhook" || auditedBy != seed.MemberEmail || address != "192.0.2.1" {
 		t.Errorf("audit entry = %s %s by %s from %s", action, entity, auditedBy, address)
+	}
+	if detail != `{"team":"MOT","environment":"int"}` {
+		t.Errorf("audit entry names the webhook as %s", detail)
 	}
 	if requestID == "" || requestID != response.Header().Get("X-Request-Id") {
 		t.Errorf("audit entry has request ID %q, want the request's own", requestID)

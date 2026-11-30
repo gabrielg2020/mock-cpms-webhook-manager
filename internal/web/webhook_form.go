@@ -31,43 +31,57 @@ type webhookForm struct {
 	Errors validation.Errors
 }
 
-func blankWebhookForm(eventTypes []store.EventType) webhookForm {
-	var form webhookForm
+// eventChoices offers every event type the database has, ticked or not. Building the list
+// from the database means it cannot hold an unknown event or the same one twice.
+func eventChoices(eventTypes []store.EventType, ticked func(store.EventType) bool) []eventChoice {
+	choices := make([]eventChoice, 0, len(eventTypes))
 	for _, eventType := range eventTypes {
-		form.Events = append(form.Events, eventChoice{ID: eventType.ID, Code: eventType.Code, Description: eventType.Description})
+		choices = append(choices, eventChoice{
+			ID:          eventType.ID,
+			Code:        eventType.Code,
+			Description: eventType.Description,
+			Checked:     ticked(eventType),
+		})
 	}
-	return form
+	return choices
+}
+
+func blankWebhookForm(eventTypes []store.EventType) webhookForm {
+	return webhookForm{Events: eventChoices(eventTypes, func(store.EventType) bool { return false })}
+}
+
+// filledWebhookForm is the form as the webhook stands now.
+func filledWebhookForm(row store.GetWebhookRow, eventTypes, subscribed []store.EventType) webhookForm {
+	return webhookForm{
+		URL:    row.URL,
+		Active: strconv.FormatInt(row.Active, 10),
+		Events: eventChoices(eventTypes, func(eventType store.EventType) bool {
+			return slices.Contains(subscribed, eventType)
+		}),
+	}
 }
 
 // readWebhookForm reads the shared fields and reports what is wrong with them, in page order.
-// The events are built from the ones the database has, so the result cannot hold an unknown
-// event or the same one twice. A value that matches none of them is an error, not ignored.
+// A ticked value that matches no event type is an error, not something to ignore.
 func readWebhookForm(posted url.Values, eventTypes []store.EventType) webhookForm {
+	ticked := posted["events"]
 	form := webhookForm{
 		URL:    strings.TrimSpace(posted.Get("url")),
 		Active: posted.Get("active"),
+		Events: eventChoices(eventTypes, func(eventType store.EventType) bool {
+			return slices.Contains(ticked, strconv.FormatInt(eventType.ID, 10))
+		}),
 	}
 
 	if _, problem := webhook.ParseDestination(form.URL); problem != "" {
 		form.Errors.Add("url", problem)
 	}
-
-	ticked := posted["events"]
-	matched := 0
-	for _, eventType := range eventTypes {
-		checked := slices.Contains(ticked, strconv.FormatInt(eventType.ID, 10))
-		if checked {
-			matched++
-		}
-		form.Events = append(form.Events, eventChoice{ID: eventType.ID, Code: eventType.Code, Description: eventType.Description, Checked: checked})
-	}
 	switch {
 	case len(ticked) == 0:
 		form.Errors.Add("events", "Select at least one event")
-	case matched != len(ticked):
+	case len(form.tickedEventIDs()) != len(ticked):
 		form.Errors.Add("events", "Select events from the list")
 	}
-
 	if form.Active != "1" && form.Active != "0" {
 		form.Active = ""
 		form.Errors.Add("active", "Select whether the webhook is active")

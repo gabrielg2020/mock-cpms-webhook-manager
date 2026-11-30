@@ -11,8 +11,8 @@ import (
 )
 
 const addAuditEntry = `-- name: AddAuditEntry :exec
-INSERT INTO audit_log (user_id, action, entity, entity_id, ip_address, request_id)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO audit_log (user_id, action, entity, entity_id, detail, ip_address, request_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddAuditEntryParams struct {
@@ -20,6 +20,7 @@ type AddAuditEntryParams struct {
 	Action    string
 	Entity    string
 	EntityID  sql.NullInt64
+	Detail    string
 	IPAddress sql.NullString
 	RequestID sql.NullString
 }
@@ -30,6 +31,7 @@ func (q *Queries) AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) er
 		arg.Action,
 		arg.Entity,
 		arg.EntityID,
+		arg.Detail,
 		arg.IPAddress,
 		arg.RequestID,
 	)

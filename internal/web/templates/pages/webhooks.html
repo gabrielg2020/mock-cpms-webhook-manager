@@ -1,6 +1,14 @@
 {{ define "title" }}Webhooks{{ end }}
 
 {{ define "content" }}
+{{ if .Page.Notice }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "notification-banner" .Page.Notice }}
+  </div>
+</div>
+{{ end }}
+
 <h1 class="govuk-heading-l">Webhooks</h1>
 
 <a href="/webhooks/new" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Add a webhook</a>

@@ -63,14 +63,17 @@ func TestSigningSecretPageShowsAMemberANonProductionSecret(t *testing.T) {
 		t.Error("the page may be kept by a browser or proxy")
 	}
 
-	var viewer, entity, address, requestID string
+	var viewer, entity, named, address, requestID string
 	var entityID int64
 	audit := db.QueryRowContext(t.Context(), `
-		SELECT users.email, audit_log.entity, audit_log.entity_id, audit_log.ip_address, audit_log.request_id
+		SELECT users.email, audit_log.entity, audit_log.detail, audit_log.entity_id, audit_log.ip_address, audit_log.request_id
 		FROM audit_log JOIN users ON users.id = audit_log.user_id
 		WHERE audit_log.action = 'webhook.secret_viewed'`)
-	if err := audit.Scan(&viewer, &entity, &entityID, &address, &requestID); err != nil {
+	if err := audit.Scan(&viewer, &entity, &named, &entityID, &address, &requestID); err != nil {
 		t.Fatalf("read the audit entry: %v", err)
+	}
+	if named != `{"team":"MOT","environment":"dev01"}` {
+		t.Errorf("audit entry names the webhook as %s", named)
 	}
 	if viewer != seed.MemberEmail || entity != "webhook" || address != "192.0.2.1" {
 		t.Errorf("audit entry = %s viewed a %s from %s", viewer, entity, address)

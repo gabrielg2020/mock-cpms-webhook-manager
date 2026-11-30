@@ -170,7 +170,7 @@ func (app *Application) webhookCreate(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("subscribe the webhook to event type %d: %w", eventTypeID, err)
 			}
 		}
-		if err := queries.AddAuditEntry(r.Context(), auditEntry(r, user, auditWebhookCreated, id)); err != nil {
+		if err := queries.AddAuditEntry(r.Context(), auditEntry(r, user, auditWebhookCreated, auditedWebhook{ID: id, Team: team.Name, Environment: environment.Name})); err != nil {
 			return fmt.Errorf("record the new webhook in the audit log: %w", err)
 		}
 		return nil
