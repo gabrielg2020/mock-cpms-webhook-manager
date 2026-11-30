@@ -16,7 +16,7 @@ func healthy(context.Context) error { return nil }
 
 func newTestApplication(t *testing.T, healthCheck HealthCheck) *Application {
 	t.Helper()
-	app, err := New(Options{Logger: slog.New(slog.DiscardHandler), HealthCheck: healthCheck, Database: newTestDatabase(t), SecureCookies: true})
+	app, err := New(Options{Logger: slog.New(slog.DiscardHandler), HealthCheck: healthCheck, Database: newTestDatabase(t), Secrets: testSecrets(t), SecureCookies: true})
 	if err != nil {
 		t.Fatalf("create application: %v", err)
 	}

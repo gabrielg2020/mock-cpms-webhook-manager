@@ -15,6 +15,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/auth"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/ratelimit"
+	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/secretbox"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/session"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -33,6 +34,7 @@ type Options struct {
 	Logger        *slog.Logger
 	HealthCheck   HealthCheck
 	Database      *sql.DB
+	Secrets       *secretbox.Box
 	SecureCookies bool
 }
 
@@ -42,7 +44,9 @@ type Application struct {
 	templates     map[string]*template.Template
 	static        fs.FS
 	staticPath    string
+	db            *sql.DB
 	queries       store.Querier
+	secrets       *secretbox.Box
 	authenticator *auth.Authenticator
 	sessionStore  *session.Store
 	sessions      *scs.SessionManager
@@ -72,7 +76,9 @@ func New(options Options) (*Application, error) {
 		templates:     templates,
 		static:        static,
 		staticPath:    "/static/" + version,
+		db:            options.Database,
 		queries:       queries,
+		secrets:       options.Secrets,
 		authenticator: auth.NewAuthenticator(queries),
 		sessionStore:  session.NewStore(options.Database),
 		crossOrigin:   http.NewCrossOriginProtection(),
@@ -112,7 +118,10 @@ func (app *Application) Routes() http.Handler {
 			private.Use(app.requireUser)
 			private.Get("/", app.home)
 			private.Get("/webhooks", app.webhookList)
+			private.Get("/webhooks/new", app.webhookNewForm)
+			private.Post("/webhooks/new", app.webhookCreate)
 			private.Get("/webhooks/{id}", app.webhookDetail)
+			private.Get("/webhooks/{id}/signing-secret", app.webhookSecret)
 			private.Get("/sign-out", app.signOutForm)
 			private.Post("/sign-out", app.signOut)
 			private.Route("/admin", func(admin chi.Router) {

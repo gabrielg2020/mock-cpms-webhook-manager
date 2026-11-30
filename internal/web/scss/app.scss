@@ -3,3 +3,11 @@
 @use "pkg:govuk-frontend" with (
   $govuk-font-family: (arial, sans-serif)
 );
+
+// A signing secret is copied by hand, so every character has to be told apart,
+// and it must wrap instead of running off a narrow screen.
+.app-secret {
+  font-family: ui-monospace, menlo, consolas, monospace;
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}

@@ -29,3 +29,62 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, name string) (Enviro
 	)
 	return i, err
 }
+
+const listEnvironmentsForTeam = `-- name: ListEnvironmentsForTeam :many
+SELECT
+  environments.id,
+  environments.name,
+  environments.is_production,
+  CAST(
+    EXISTS (
+      SELECT
+        1
+      FROM
+        webhooks
+      WHERE
+        webhooks.environment_id = environments.id
+        AND webhooks.team_id = ?
+    ) AS INTEGER
+  ) AS taken
+FROM
+  environments
+ORDER BY
+  environments.sort_order
+`
+
+type ListEnvironmentsForTeamRow struct {
+	ID           int64
+	Name         string
+	IsProduction int64
+	Taken        int64
+}
+
+// Every environment, and whether the team already has a webhook in it.
+// Team 0 has no webhooks, so for it nothing is taken.
+func (q *Queries) ListEnvironmentsForTeam(ctx context.Context, teamID int64) ([]ListEnvironmentsForTeamRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnvironmentsForTeam, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEnvironmentsForTeamRow
+	for rows.Next() {
+		var i ListEnvironmentsForTeamRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsProduction,
+			&i.Taken,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

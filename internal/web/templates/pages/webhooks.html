@@ -3,6 +3,8 @@
 {{ define "content" }}
 <h1 class="govuk-heading-l">Webhooks</h1>
 
+<a href="/webhooks/new" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Add a webhook</a>
+
 {{ if .Page.Webhooks }}
 <table class="govuk-table">
   <caption class="govuk-table__caption govuk-table__caption--m">{{ if .Page.ShowTeam }}All teams{{ else }}{{ .User.TeamName }} team{{ end }}</caption>

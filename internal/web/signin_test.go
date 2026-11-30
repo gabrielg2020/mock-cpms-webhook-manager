@@ -60,6 +60,7 @@ func newSignInApplication(t *testing.T, secureCookies bool) (http.Handler, *sql.
 		Logger:        slog.New(slog.NewJSONHandler(&logs, nil)),
 		HealthCheck:   healthy,
 		Database:      db,
+		Secrets:       testSecrets(t),
 		SecureCookies: secureCookies,
 	})
 	if err != nil {
@@ -320,7 +321,7 @@ func TestPagesNeedSignIn(t *testing.T) {
 
 func TestEveryRouteNeedsSignInUnlessListed(t *testing.T) {
 	db := newTestDatabase(t)
-	app, err := New(Options{Logger: slog.New(slog.DiscardHandler), HealthCheck: healthy, Database: db, SecureCookies: true})
+	app, err := New(Options{Logger: slog.New(slog.DiscardHandler), HealthCheck: healthy, Database: db, Secrets: testSecrets(t), SecureCookies: true})
 	if err != nil {
 		t.Fatalf("create application: %v", err)
 	}

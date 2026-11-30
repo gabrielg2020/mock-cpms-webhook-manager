@@ -7,6 +7,8 @@
 {{ define "content" }}
 <div class="govuk-grid-row">
   <div class="govuk-grid-column-two-thirds">
+    {{ template "notification-banner" .Page.Notice }}
+
     <h1 class="govuk-heading-l">{{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}</h1>
 
     <dl class="govuk-summary-list">
@@ -54,6 +56,10 @@
         <dd class="govuk-summary-list__value">{{ .Page.UpdatedOn }}</dd>
       </div>
     </dl>
+
+    {{ if .Page.MayViewSecret }}
+    <a href="/webhooks/{{ .Page.Webhook.ID }}/signing-secret" role="button" draggable="false" class="govuk-button govuk-button--secondary" data-module="govuk-button">View signing secret</a>
+    {{ end }}
   </div>
 </div>
 {{ end }}
