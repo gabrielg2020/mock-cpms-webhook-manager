@@ -21,6 +21,7 @@ var matrix = []struct {
 	{name: "rotate secret", action: RotateSecret, memberNonProduction: true, memberProduction: false},
 	{name: "send test event", action: SendTestEvent, memberNonProduction: true, memberProduction: true},
 	{name: "delete", action: DeleteWebhook, memberNonProduction: false, memberProduction: false},
+	{name: "view secret", action: ViewSecret, memberNonProduction: true, memberProduction: false},
 }
 
 func TestAllowedMatchesThePermissionMatrix(t *testing.T) {
@@ -53,8 +54,8 @@ func TestAllowedMatchesThePermissionMatrix(t *testing.T) {
 			}
 		}
 	}
-	if checked != 72 {
-		t.Errorf("combinations checked = %d, want 72", checked)
+	if checked != 84 {
+		t.Errorf("combinations checked = %d, want 84", checked)
 	}
 }
 

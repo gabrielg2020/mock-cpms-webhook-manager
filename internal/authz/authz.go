@@ -16,6 +16,7 @@ const (
 	RotateSecret
 	SendTestEvent
 	DeleteWebhook
+	ViewSecret
 )
 
 type Subject struct {
@@ -46,7 +47,7 @@ func Allowed(subject Subject, action Action, target WebhookTarget) bool {
 	switch action {
 	case ViewWebhook, SendTestEvent:
 		return true
-	case CreateWebhook, UpdateWebhook, RotateSecret:
+	case CreateWebhook, UpdateWebhook, RotateSecret, ViewSecret:
 		return !target.IsProduction
 	default:
 		return false
