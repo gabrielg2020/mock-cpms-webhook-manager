@@ -40,6 +40,7 @@ type webhookDetailPage struct {
 	MayChange      bool
 	MayViewSecret  bool
 	MayDelete      bool
+	MaySendTest    bool
 	UpdatedOn      string
 }
 
@@ -129,6 +130,7 @@ func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
 		MayChange:      authz.Allowed(user.Subject, authz.UpdateWebhook, targetOf(row)),
 		MayViewSecret:  authz.Allowed(user.Subject, authz.ViewSecret, targetOf(row)),
 		MayDelete:      authz.Allowed(user.Subject, authz.DeleteWebhook, targetOf(row)),
+		MaySendTest:    authz.Allowed(user.Subject, authz.SendTestEvent, targetOf(row)),
 		UpdatedOn:      displayDate(row.UpdatedAt),
 	})
 }

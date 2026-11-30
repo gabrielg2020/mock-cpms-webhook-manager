@@ -1,0 +1,68 @@
+{{ define "title" }}Test event {{ if .Page.Delivered }}delivered{{ else }}not delivered{{ end }}{{ end }}
+
+{{ define "before-content" }}
+<a href="/webhooks/{{ .Page.Webhook.ID }}" class="govuk-back-link">Back to the webhook</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    <span class="govuk-caption-l">{{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}</span>
+    <h1 class="govuk-heading-l">Test event {{ if .Page.Delivered }}delivered{{ else }}not delivered{{ end }}</h1>
+
+    <p class="govuk-body">{{ .Page.Explanation }}</p>
+
+    <dl class="govuk-summary-list">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Destination URL</dt>
+        <dd class="govuk-summary-list__value govuk-!-text-break-word">{{ .Page.Webhook.URL }}</dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Answer</dt>
+        <dd class="govuk-summary-list__value">
+          {{ if .Page.Status }}
+          <strong class="govuk-tag {{ if .Page.Delivered }}govuk-tag--green{{ else }}govuk-tag--red{{ end }}">Status {{ .Page.Status }}</strong>
+          {{ else }}
+          <strong class="govuk-tag govuk-tag--grey">No answer</strong>
+          {{ end }}
+        </dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Time taken</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.Milliseconds }} milliseconds</dd>
+      </div>
+    </dl>
+
+    <details class="govuk-details">
+      <summary class="govuk-details__summary">
+        <span class="govuk-details__summary-text">The test event and its signature</span>
+      </summary>
+      <div class="govuk-details__text">
+        <dl class="govuk-summary-list">
+          <div class="govuk-summary-list__row">
+            <dt class="govuk-summary-list__key">Event ID</dt>
+            <dd class="govuk-summary-list__value"><code class="app-secret">{{ .Page.EventID }}</code></dd>
+          </div>
+          <div class="govuk-summary-list__row">
+            <dt class="govuk-summary-list__key">X-Webhook-Timestamp</dt>
+            <dd class="govuk-summary-list__value"><code class="app-secret">{{ .Page.Timestamp }}</code></dd>
+          </div>
+          <div class="govuk-summary-list__row">
+            <dt class="govuk-summary-list__key">X-Webhook-Signature</dt>
+            <dd class="govuk-summary-list__value"><code class="app-secret">{{ .Page.Signature }}</code></dd>
+          </div>
+          <div class="govuk-summary-list__row">
+            <dt class="govuk-summary-list__key">Body</dt>
+            <dd class="govuk-summary-list__value"><code class="app-secret">{{ .Page.Body }}</code></dd>
+          </div>
+        </dl>
+        <p class="govuk-body">To check the signature, work out the HMAC-SHA256 of the timestamp, a full stop and the body, with the signing secret as the key. It should match what follows "sha256=".</p>
+      </div>
+    </details>
+
+    <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/test" novalidate>
+      <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" data-prevent-double-click="true">Send another test event</button>
+    </form>
+  </div>
+</div>
+{{ end }}

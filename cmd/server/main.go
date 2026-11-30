@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/secretbox"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/seed"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/web"
+	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/webhook"
 )
 
 func main() {
@@ -61,6 +63,8 @@ func main() {
 		HealthCheck:   db.PingContext,
 		Database:      db,
 		Secrets:       secrets,
+		Guard:         webhook.NewGuard(net.DefaultResolver),
+		Sender:        webhook.NewSender(webhook.NewGuardedClient()),
 		SecureCookies: cfg.SecureCookies,
 	})
 	if err != nil {
