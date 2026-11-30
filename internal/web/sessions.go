@@ -15,6 +15,9 @@ const (
 	sessionIdleTimeout = 30 * time.Minute
 	sessionLifetime    = 8 * time.Hour
 	sessionUserID      = "userID"
+	// sessionNotice holds one success message, set by the request that made a change
+	// and shown, then removed, by the page the user is sent to next.
+	sessionNotice = "notice"
 )
 
 const userKey contextKey = "user"

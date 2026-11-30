@@ -7,7 +7,56 @@ package store
 
 import (
 	"context"
+	"database/sql"
 )
+
+const addWebhookEvent = `-- name: AddWebhookEvent :exec
+INSERT INTO webhook_events (webhook_id, event_type_id)
+VALUES (?, ?)
+`
+
+type AddWebhookEventParams struct {
+	WebhookID   int64
+	EventTypeID int64
+}
+
+func (q *Queries) AddWebhookEvent(ctx context.Context, arg AddWebhookEventParams) error {
+	_, err := q.db.ExecContext(ctx, addWebhookEvent, arg.WebhookID, arg.EventTypeID)
+	return err
+}
+
+const createWebhook = `-- name: CreateWebhook :one
+INSERT INTO webhooks (team_id, environment_id, url, secret_ciphertext, secret_last4, active, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (team_id, environment_id) DO NOTHING
+RETURNING id
+`
+
+type CreateWebhookParams struct {
+	TeamID           int64
+	EnvironmentID    int64
+	URL              string
+	SecretCiphertext []byte
+	SecretLast4      string
+	Active           int64
+	UpdatedBy        sql.NullInt64
+}
+
+// Returns no row when the team already has a webhook for the environment.
+func (q *Queries) CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createWebhook,
+		arg.TeamID,
+		arg.EnvironmentID,
+		arg.URL,
+		arg.SecretCiphertext,
+		arg.SecretLast4,
+		arg.Active,
+		arg.UpdatedBy,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
 
 const getWebhook = `-- name: GetWebhook :one
 SELECT
@@ -113,6 +162,30 @@ func (q *Queries) GetWebhookForTeam(ctx context.Context, arg GetWebhookForTeamPa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getWebhookSecret = `-- name: GetWebhookSecret :one
+SELECT
+  secret_ciphertext
+FROM
+  webhooks
+WHERE
+  id = ?
+  AND team_id = ?
+`
+
+type GetWebhookSecretParams struct {
+	ID     int64
+	TeamID int64
+}
+
+// The team is part of the question, so the secret of one team's webhook is never
+// the answer to a request about another's.
+func (q *Queries) GetWebhookSecret(ctx context.Context, arg GetWebhookSecretParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getWebhookSecret, arg.ID, arg.TeamID)
+	var secret_ciphertext []byte
+	err := row.Scan(&secret_ciphertext)
+	return secret_ciphertext, err
 }
 
 const listWebhookEventTypes = `-- name: ListWebhookEventTypes :many

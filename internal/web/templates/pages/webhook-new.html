@@ -1,0 +1,70 @@
+{{ define "title" }}{{ if .Page.Form.Errors.Any }}Error: {{ end }}Add a webhook{{ end }}
+
+{{ define "before-content" }}
+<a href="/webhooks" class="govuk-back-link">Back to webhooks</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "error-summary" .Page.Form.Errors }}
+
+    <h1 class="govuk-heading-l">Add a webhook</h1>
+
+    {{ if .Page.Environments }}
+    <form method="post" action="/webhooks/new" novalidate>
+      {{ if .Page.Teams }}
+      {{ $teamError := .Page.Form.Errors.For "team" }}
+      <div class="govuk-form-group{{ if $teamError }} govuk-form-group--error{{ end }}">
+        <label class="govuk-label govuk-label--m" for="team">Team</label>
+        {{ if $teamError }}
+        <p id="team-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $teamError }}</p>
+        {{ end }}
+        <select class="govuk-select{{ if $teamError }} govuk-select--error{{ end }}" id="team" name="team"{{ if $teamError }} aria-describedby="team-error"{{ end }}>
+          <option value="">Choose a team</option>
+          {{ range .Page.Teams }}
+          <option value="{{ .ID }}"{{ if .Selected }} selected{{ end }}>{{ .Name }}</option>
+          {{ end }}
+        </select>
+      </div>
+      {{ else }}
+      <p class="govuk-body">This webhook will belong to the {{ .User.TeamName }} team.</p>
+      {{ end }}
+
+      {{ $environmentError := .Page.Form.Errors.For "environment" }}
+      <div class="govuk-form-group{{ if $environmentError }} govuk-form-group--error{{ end }}">
+        <fieldset class="govuk-fieldset" aria-describedby="environment-hint{{ if $environmentError }} environment-error{{ end }}">
+          <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">Environment</legend>
+          <div id="environment-hint" class="govuk-hint">A team has one webhook for each environment.</div>
+          {{ if $environmentError }}
+          <p id="environment-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $environmentError }}</p>
+          {{ end }}
+          <div class="govuk-radios" data-module="govuk-radios">
+            {{ range $index, $environment := .Page.Environments }}
+            {{ $id := "environment" }}{{ if $index }}{{ $id = printf "environment-%d" $index }}{{ end }}
+            <div class="govuk-radios__item">
+              <input class="govuk-radios__input" id="{{ $id }}" name="environment" type="radio" value="{{ $environment.ID }}"{{ if $environment.Checked }} checked{{ end }}{{ if $environment.IsProduction }} aria-describedby="{{ $id }}-item-hint"{{ end }}>
+              <label class="govuk-label govuk-radios__label" for="{{ $id }}">{{ $environment.Name }}</label>
+              {{ if $environment.IsProduction }}
+              <div id="{{ $id }}-item-hint" class="govuk-hint govuk-radios__hint">Production</div>
+              {{ end }}
+            </div>
+            {{ end }}
+          </div>
+        </fieldset>
+      </div>
+
+      {{ template "webhook-fields" .Page.Form }}
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Add webhook</button>
+        <a class="govuk-link" href="/webhooks">Cancel</a>
+      </div>
+    </form>
+    {{ else }}
+    <p class="govuk-body">There is no environment left that you can add a webhook to.</p>
+    <p class="govuk-body">Your team has one webhook for each environment. To send events somewhere else, change the webhook that is already there.</p>
+    {{ end }}
+  </div>
+</div>
+{{ end }}

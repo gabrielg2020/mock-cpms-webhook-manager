@@ -41,6 +41,7 @@ func newWebhookApplication(t *testing.T) (*Application, *sql.DB, *bytes.Buffer) 
 		Logger:        slog.New(slog.NewJSONHandler(&logs, nil)),
 		HealthCheck:   healthy,
 		Database:      db,
+		Secrets:       testSecrets(t),
 		SecureCookies: true,
 	})
 	if err != nil {

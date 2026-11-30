@@ -87,3 +87,22 @@ WHERE
   webhook_events.webhook_id = ?
 ORDER BY
   event_types.code;
+-- name: GetWebhookSecret :one
+-- The team is part of the question, so the secret of one team's webhook is never
+-- the answer to a request about another's.
+SELECT
+  secret_ciphertext
+FROM
+  webhooks
+WHERE
+  id = ?
+  AND team_id = ?;
+-- name: CreateWebhook :one
+-- Returns no row when the team already has a webhook for the environment.
+INSERT INTO webhooks (team_id, environment_id, url, secret_ciphertext, secret_last4, active, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (team_id, environment_id) DO NOTHING
+RETURNING id;
+-- name: AddWebhookEvent :exec
+INSERT INTO webhook_events (webhook_id, event_type_id)
+VALUES (?, ?);
