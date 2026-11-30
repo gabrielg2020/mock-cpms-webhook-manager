@@ -9,8 +9,12 @@ import (
 )
 
 type Querier interface {
+	AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) error
+	AddWebhookEvent(ctx context.Context, arg AddWebhookEventParams) error
 	ClearFailedSignIns(ctx context.Context, id int64) error
 	CountFailedSignIn(ctx context.Context, id int64) (int64, error)
+	// Returns no row when the team already has a webhook for the environment.
+	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error)
 	DeleteExpiredSessions(ctx context.Context, expiry float64) error
 	DeleteSession(ctx context.Context, token string) error
 	GetEnvironmentByName(ctx context.Context, name string) (Environment, error)
@@ -20,6 +24,14 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetWebhook(ctx context.Context, id int64) (GetWebhookRow, error)
 	GetWebhookForTeam(ctx context.Context, arg GetWebhookForTeamParams) (GetWebhookForTeamRow, error)
+	// The team is part of the question, so the secret of one team's webhook is never
+	// the answer to a request about another's.
+	GetWebhookSecret(ctx context.Context, arg GetWebhookSecretParams) ([]byte, error)
+	// Every environment, and whether the team already has a webhook in it.
+	// Team 0 has no webhooks, so for it nothing is taken.
+	ListEnvironmentsForTeam(ctx context.Context, teamID int64) ([]ListEnvironmentsForTeamRow, error)
+	ListEventTypes(ctx context.Context) ([]EventType, error)
+	ListTeams(ctx context.Context) ([]Team, error)
 	ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]ListWebhookEventTypesRow, error)
 	ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error)
 	ListWebhooksForTeam(ctx context.Context, teamID int64) ([]ListWebhooksForTeamRow, error)
