@@ -27,6 +27,7 @@ type webhookSummary struct {
 }
 
 type webhookListPage struct {
+	Notice   string
 	Webhooks []webhookSummary
 	ShowTeam bool
 }
@@ -34,9 +35,11 @@ type webhookListPage struct {
 type webhookDetailPage struct {
 	Notice         string
 	Webhook        webhookSummary
-	Events         []store.ListWebhookEventTypesRow
+	Events         []store.EventType
 	SecretLastFour string
+	MayChange      bool
 	MayViewSecret  bool
+	MayDelete      bool
 	UpdatedOn      string
 }
 
@@ -60,7 +63,7 @@ func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page := webhookListPage{ShowTeam: everyTeam}
+	page := webhookListPage{Notice: app.sessions.PopString(r.Context(), sessionNotice), ShowTeam: everyTeam}
 	for _, row := range rows {
 		if !app.mayView(r.Context(), user, row.ID, row.TeamID, row.IsProduction) {
 			continue
@@ -77,23 +80,40 @@ func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
 	app.render(w, r, http.StatusOK, "webhooks", page)
 }
 
-func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
+// webhookFor loads the webhook in the address for someone who wants to do action to it.
+// When they cannot, it answers the request itself and returns false: the 404 page for a
+// webhook they may not see, the 403 page for one they may see but not do this to.
+func (app *Application) webhookFor(w http.ResponseWriter, r *http.Request, action authz.Action) (store.GetWebhookRow, bool) {
 	id, ok := webhookID(r)
 	if !ok {
 		app.notFound(w, r)
-		return
+		return store.GetWebhookRow{}, false
 	}
 
 	user, _ := userFrom(r.Context())
 	row, err := app.findWebhook(r.Context(), user, id)
 	if errors.Is(err, errWebhookNotFound) {
 		app.notFound(w, r)
-		return
+		return store.GetWebhookRow{}, false
 	}
 	if err != nil {
 		app.serverError(w, r, err)
+		return store.GetWebhookRow{}, false
+	}
+
+	if !authz.Allowed(user.Subject, action, targetOf(row)) {
+		app.forbidden(w, r)
+		return store.GetWebhookRow{}, false
+	}
+	return row, true
+}
+
+func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
+	row, ok := app.webhookFor(w, r, authz.ViewWebhook)
+	if !ok {
 		return
 	}
+	user, _ := userFrom(r.Context())
 
 	events, err := app.queries.ListWebhookEventTypes(r.Context(), row.ID)
 	if err != nil {
@@ -106,7 +126,9 @@ func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
 		Webhook:        summaryOf(row),
 		Events:         events,
 		SecretLastFour: row.SecretLast4,
+		MayChange:      authz.Allowed(user.Subject, authz.UpdateWebhook, targetOf(row)),
 		MayViewSecret:  authz.Allowed(user.Subject, authz.ViewSecret, targetOf(row)),
+		MayDelete:      authz.Allowed(user.Subject, authz.DeleteWebhook, targetOf(row)),
 		UpdatedOn:      displayDate(row.UpdatedAt),
 	})
 }

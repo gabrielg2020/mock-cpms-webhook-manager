@@ -122,6 +122,10 @@ func (app *Application) Routes() http.Handler {
 			private.Post("/webhooks/new", app.webhookCreate)
 			private.Get("/webhooks/{id}", app.webhookDetail)
 			private.Get("/webhooks/{id}/signing-secret", app.webhookSecret)
+			private.Get("/webhooks/{id}/edit", app.webhookEditForm)
+			private.Post("/webhooks/{id}/edit", app.webhookUpdate)
+			private.Get("/webhooks/{id}/delete", app.webhookDeleteForm)
+			private.Post("/webhooks/{id}/delete", app.webhookDelete)
 			private.Get("/sign-out", app.signOutForm)
 			private.Post("/sign-out", app.signOut)
 			private.Route("/admin", func(admin chi.Router) {
