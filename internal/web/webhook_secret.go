@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -15,7 +16,25 @@ type webhookSecretPage struct {
 	Secret  string
 }
 
-// webhookSecret is the only page that decrypts a signing secret.
+// openSecret reads and decrypts a webhook's signing secret. Two things need it: the page
+// that shows it, and signing a test event. The team in the query comes from the row that
+// has just passed both checks, not from the user.
+func (app *Application) openSecret(ctx context.Context, row store.GetWebhookRow) ([]byte, error) {
+	sealed, err := app.queries.GetWebhookSecret(ctx, store.GetWebhookSecretParams{ID: row.ID, TeamID: row.TeamID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errWebhookNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	secret, err := app.secrets.Open(sealed)
+	if err != nil {
+		return nil, fmt.Errorf("open the signing secret of webhook %d: %w", row.ID, err)
+	}
+	return secret, nil
+}
+
+// webhookSecret is the only page that shows a signing secret.
 func (app *Application) webhookSecret(w http.ResponseWriter, r *http.Request) {
 	row, ok := app.webhookFor(w, r, authz.ViewSecret)
 	if !ok {
@@ -23,19 +42,13 @@ func (app *Application) webhookSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _ := userFrom(r.Context())
 
-	// The team comes from the row that has just passed both checks, not from the user.
-	sealed, err := app.queries.GetWebhookSecret(r.Context(), store.GetWebhookSecretParams{ID: row.ID, TeamID: row.TeamID})
-	if errors.Is(err, sql.ErrNoRows) {
+	secret, err := app.openSecret(r.Context(), row)
+	if errors.Is(err, errWebhookNotFound) {
 		app.notFound(w, r)
 		return
 	}
 	if err != nil {
 		app.serverError(w, r, err)
-		return
-	}
-	secret, err := app.secrets.Open(sealed)
-	if err != nil {
-		app.serverError(w, r, fmt.Errorf("open the signing secret of webhook %d: %w", row.ID, err))
 		return
 	}
 

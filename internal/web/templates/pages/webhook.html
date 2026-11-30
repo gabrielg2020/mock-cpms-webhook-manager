@@ -70,6 +70,14 @@
       {{ end }}
     </div>
     {{ end }}
+
+    {{ if .Page.MaySendTest }}
+    <h2 class="govuk-heading-m">Test this webhook</h2>
+    <p class="govuk-body">Send a signed test event to the destination URL, to check that your service receives it and can verify the signature.</p>
+    <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/test" novalidate>
+      <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" data-prevent-double-click="true">Send a test event</button>
+    </form>
+    {{ end }}
   </div>
 </div>
 {{ end }}

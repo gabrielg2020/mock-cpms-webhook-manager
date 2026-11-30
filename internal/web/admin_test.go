@@ -57,7 +57,7 @@ func TestAdminPagesNeedAnAdministrator(t *testing.T) {
 // A page added under /admin later is covered by this test without anyone remembering to add it.
 func TestEveryAdminRouteRefusesAMember(t *testing.T) {
 	db := newTestDatabase(t)
-	app, err := New(Options{Logger: slog.New(slog.DiscardHandler), HealthCheck: healthy, Database: db, Secrets: testSecrets(t), SecureCookies: true})
+	app, err := New(Options{Logger: slog.New(slog.DiscardHandler), HealthCheck: healthy, Database: db, Secrets: testSecrets(t), Guard: testGuard(), Sender: &fakeSender{}, SecureCookies: true})
 	if err != nil {
 		t.Fatalf("create application: %v", err)
 	}

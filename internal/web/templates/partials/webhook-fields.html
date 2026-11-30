@@ -2,7 +2,7 @@
 {{ $urlError := .Errors.For "url" }}
 <div class="govuk-form-group{{ if $urlError }} govuk-form-group--error{{ end }}">
   <label class="govuk-label govuk-label--m" for="url">Destination URL</label>
-  <div id="url-hint" class="govuk-hint">Where CPMS sends the events. It must start with https://</div>
+  <div id="url-hint" class="govuk-hint">Where CPMS sends the events. It must start with https:// and be reachable from the internet.</div>
   {{ if $urlError }}
   <p id="url-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $urlError }}</p>
   {{ end }}
@@ -46,7 +46,7 @@
       <div class="govuk-radios__item">
         <input class="govuk-radios__input" id="active-1" name="active" type="radio" value="0"{{ if eq .Active "0" }} checked{{ end }} aria-describedby="active-1-item-hint">
         <label class="govuk-label govuk-radios__label" for="active-1">Inactive</label>
-        <div id="active-1-item-hint" class="govuk-hint govuk-radios__hint">Nothing is sent.</div>
+        <div id="active-1-item-hint" class="govuk-hint govuk-radios__hint">CPMS sends nothing, apart from a test event you ask for.</div>
       </div>
     </div>
   </fieldset>

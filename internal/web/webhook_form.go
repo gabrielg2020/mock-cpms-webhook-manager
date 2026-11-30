@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -8,7 +9,6 @@ import (
 
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/store"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/validation"
-	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/webhook"
 )
 
 // A destination URL may be 2,048 characters and a browser can send each one as three,
@@ -62,8 +62,9 @@ func filledWebhookForm(row store.GetWebhookRow, eventTypes, subscribed []store.E
 }
 
 // readWebhookForm reads the shared fields and reports what is wrong with them, in page order.
-// A ticked value that matches no event type is an error, not something to ignore.
-func readWebhookForm(posted url.Values, eventTypes []store.EventType) webhookForm {
+// A ticked value that matches no event type is an error, not something to ignore. checkURL
+// returns what is wrong with a destination URL, or "" when it may be saved.
+func readWebhookForm(posted url.Values, eventTypes []store.EventType, checkURL func(raw string) string) webhookForm {
 	ticked := posted["events"]
 	form := webhookForm{
 		URL:    strings.TrimSpace(posted.Get("url")),
@@ -73,7 +74,7 @@ func readWebhookForm(posted url.Values, eventTypes []store.EventType) webhookFor
 		}),
 	}
 
-	if _, problem := webhook.ParseDestination(form.URL); problem != "" {
+	if problem := checkURL(form.URL); problem != "" {
 		form.Errors.Add("url", problem)
 	}
 	switch {
@@ -87,6 +88,14 @@ func readWebhookForm(posted url.Values, eventTypes []store.EventType) webhookFor
 		form.Errors.Add("active", "Select whether the webhook is active")
 	}
 	return form
+}
+
+// destinationCheck is the check a posted destination URL has to pass: how it is written,
+// and where it leads as far as can be seen now.
+func (app *Application) destinationCheck(r *http.Request) func(raw string) string {
+	return func(raw string) string {
+		return app.guard.Check(r.Context(), raw)
+	}
 }
 
 func (form webhookForm) tickedEventIDs() []int64 {

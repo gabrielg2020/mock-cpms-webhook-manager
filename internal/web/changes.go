@@ -15,6 +15,7 @@ const (
 	auditWebhookUpdated = "webhook.updated"
 	auditWebhookDeleted = "webhook.deleted"
 	auditSecretViewed   = "webhook.secret_viewed"
+	auditTestEventSent  = "webhook.test_event_sent"
 )
 
 // inTransaction runs change with queries that share one transaction. Everything change

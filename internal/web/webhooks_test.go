@@ -42,6 +42,8 @@ func newWebhookApplication(t *testing.T) (*Application, *sql.DB, *bytes.Buffer) 
 		HealthCheck:   healthy,
 		Database:      db,
 		Secrets:       testSecrets(t),
+		Guard:         testGuard(),
+		Sender:        &fakeSender{},
 		SecureCookies: true,
 	})
 	if err != nil {

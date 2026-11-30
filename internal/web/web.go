@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/secretbox"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/session"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/store"
+	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/webhook"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
@@ -25,16 +27,30 @@ import (
 //go:embed static templates
 var embedded embed.FS
 
-const signInAttemptsPerMinute = 10
+const (
+	signInAttemptsPerMinute = 10
+	// Each test event makes this server send a request to an address a user chose.
+	testEventsPerMinute = 5
+)
+
+// TestEventSender sends a signed test event to a destination and reports what happened.
+// *webhook.Sender is one.
+type TestEventSender interface {
+	SendTestEvent(ctx context.Context, destination string, secret []byte) webhook.Delivery
+}
 
 // HealthCheck reports whether the app's dependencies are working.
 type HealthCheck func(ctx context.Context) error
 
 type Options struct {
-	Logger        *slog.Logger
-	HealthCheck   HealthCheck
-	Database      *sql.DB
-	Secrets       *secretbox.Box
+	Logger      *slog.Logger
+	HealthCheck HealthCheck
+	Database    *sql.DB
+	Secrets     *secretbox.Box
+	// Guard checks destination URLs as they are saved, and Sender sends test events to
+	// them. Both are required, so that neither can be left out by mistake.
+	Guard         *webhook.Guard
+	Sender        TestEventSender
 	SecureCookies bool
 }
 
@@ -47,14 +63,22 @@ type Application struct {
 	db            *sql.DB
 	queries       store.Querier
 	secrets       *secretbox.Box
+	guard         *webhook.Guard
+	sender        TestEventSender
 	authenticator *auth.Authenticator
 	sessionStore  *session.Store
 	sessions      *scs.SessionManager
 	crossOrigin   *http.CrossOriginProtection
 	signInLimiter *ratelimit.Limiter
+	// testEventLimiter counts per user, because only a signed-in user can send one.
+	testEventLimiter *ratelimit.Limiter
 }
 
 func New(options Options) (*Application, error) {
+	if options.Guard == nil || options.Sender == nil {
+		return nil, errors.New("a destination guard and a test event sender are required")
+	}
+
 	templates, err := parseTemplates(embedded)
 	if err != nil {
 		return nil, fmt.Errorf("parse templates: %w", err)
@@ -71,18 +95,21 @@ func New(options Options) (*Application, error) {
 
 	queries := store.New(options.Database)
 	app := &Application{
-		logger:        options.Logger,
-		healthCheck:   options.HealthCheck,
-		templates:     templates,
-		static:        static,
-		staticPath:    "/static/" + version,
-		db:            options.Database,
-		queries:       queries,
-		secrets:       options.Secrets,
-		authenticator: auth.NewAuthenticator(queries),
-		sessionStore:  session.NewStore(options.Database),
-		crossOrigin:   http.NewCrossOriginProtection(),
-		signInLimiter: ratelimit.New(signInAttemptsPerMinute, time.Minute),
+		logger:           options.Logger,
+		healthCheck:      options.HealthCheck,
+		templates:        templates,
+		static:           static,
+		staticPath:       "/static/" + version,
+		db:               options.Database,
+		queries:          queries,
+		secrets:          options.Secrets,
+		guard:            options.Guard,
+		sender:           options.Sender,
+		authenticator:    auth.NewAuthenticator(queries),
+		sessionStore:     session.NewStore(options.Database),
+		crossOrigin:      http.NewCrossOriginProtection(),
+		signInLimiter:    ratelimit.New(signInAttemptsPerMinute, time.Minute),
+		testEventLimiter: ratelimit.New(testEventsPerMinute, time.Minute),
 	}
 	app.sessions = newSessionManager(app.sessionStore, options.SecureCookies, app.serverError)
 	app.crossOrigin.SetDenyHandler(http.HandlerFunc(app.crossOriginDenied))
@@ -126,6 +153,7 @@ func (app *Application) Routes() http.Handler {
 			private.Post("/webhooks/{id}/edit", app.webhookUpdate)
 			private.Get("/webhooks/{id}/delete", app.webhookDeleteForm)
 			private.Post("/webhooks/{id}/delete", app.webhookDelete)
+			private.With(app.limitTestEvents).Post("/webhooks/{id}/test", app.webhookTestEvent)
 			private.Get("/sign-out", app.signOutForm)
 			private.Post("/sign-out", app.signOut)
 			private.Route("/admin", func(admin chi.Router) {

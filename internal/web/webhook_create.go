@@ -130,7 +130,7 @@ func (app *Application) webhookCreate(w http.ResponseWriter, r *http.Request) {
 		problems.Add("environment", "Select an environment")
 	}
 
-	form := readWebhookForm(r.PostForm, choices.eventTypes)
+	form := readWebhookForm(r.PostForm, choices.eventTypes, app.destinationCheck(r))
 	form.Errors = append(problems, form.Errors...)
 	if form.Errors.Any() {
 		app.render(w, r, http.StatusUnprocessableEntity, "webhook-new", newWebhookPage(user, choices, form, team.ID, environment.ID))
