@@ -18,6 +18,11 @@ output "app_url" {
   value       = "https://${local.domain}"
 }
 
+output "receiver_url" {
+  description = "Public URL of the demo webhook receiver"
+  value       = "https://${local.receiver_domain}"
+}
+
 output "instance_id" {
   description = "EC2 instance for Session Manager: aws ssm start-session --target <id>"
   value       = aws_instance.app.id

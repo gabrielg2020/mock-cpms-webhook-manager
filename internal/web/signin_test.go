@@ -45,7 +45,7 @@ func newTestDatabase(t *testing.T) *sql.DB {
 		t.Fatalf("migrate database: %v", err)
 	}
 	passwords := seed.Passwords{Admin: testAdminPassword, Member: testMemberPassword}
-	if err := seed.DemoData(t.Context(), db, passwords, testSecrets(t)); err != nil {
+	if err := seed.DemoData(t.Context(), db, passwords, seed.Receiver{}, testSecrets(t)); err != nil {
 		t.Fatalf("seed database: %v", err)
 	}
 	return db

@@ -50,7 +50,7 @@ func countRows(t *testing.T, db *sql.DB, query string, arguments ...any) int {
 func TestDemoDataAddsEverythingTheSiteNeeds(t *testing.T) {
 	db := openMigratedDatabase(t)
 
-	if err := DemoData(t.Context(), db, testPasswords, newTestSecrets(t, 1)); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -73,7 +73,7 @@ func TestDemoDataAddsEverythingTheSiteNeeds(t *testing.T) {
 
 func TestDemoDataAccounts(t *testing.T) {
 	db := openMigratedDatabase(t)
-	if err := DemoData(t.Context(), db, testPasswords, newTestSecrets(t, 1)); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	queries := store.New(db)
@@ -123,14 +123,14 @@ func TestDemoDataAccounts(t *testing.T) {
 
 func TestDemoDataLeavesExistingRowsAlone(t *testing.T) {
 	db := openMigratedDatabase(t)
-	if err := DemoData(t.Context(), db, testPasswords, newTestSecrets(t, 1)); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("first seed: %v", err)
 	}
 	if _, err := db.ExecContext(t.Context(), "UPDATE users SET display_name = 'Renamed' WHERE email = ?", AdminEmail); err != nil {
 		t.Fatalf("rename admin: %v", err)
 	}
 
-	if err := DemoData(t.Context(), db, Passwords{Admin: "a-different-admin-password", Member: "a-different-member-password"}, newTestSecrets(t, 1)); err != nil {
+	if err := DemoData(t.Context(), db, Passwords{Admin: "a-different-admin-password", Member: "a-different-member-password"}, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
 
@@ -155,7 +155,7 @@ func TestDemoDataAddsNothingWhenItFails(t *testing.T) {
 		t.Fatalf("remove the users table: %v", err)
 	}
 
-	if err := DemoData(t.Context(), db, testPasswords, newTestSecrets(t, 1)); err == nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err == nil {
 		t.Fatal("expected an error when the users table is missing, got nil")
 	}
 
@@ -191,7 +191,7 @@ func findWebhook(t *testing.T, db *sql.DB, team, environment string) storedWebho
 func TestDemoDataWebhooks(t *testing.T) {
 	db := openMigratedDatabase(t)
 	secrets := newTestSecrets(t, 1)
-	if err := DemoData(t.Context(), db, testPasswords, secrets); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, secrets); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -247,7 +247,7 @@ func TestDemoDataWebhooks(t *testing.T) {
 
 func TestDemoDataLeavesExistingWebhooksAlone(t *testing.T) {
 	db := openMigratedDatabase(t)
-	if err := DemoData(t.Context(), db, testPasswords, newTestSecrets(t, 1)); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("first seed: %v", err)
 	}
 	before := findWebhook(t, db, memberTeam, "dev01")
@@ -259,7 +259,7 @@ func TestDemoDataLeavesExistingWebhooksAlone(t *testing.T) {
 	}
 
 	// A different key the second time: an existing secret must not be sealed again.
-	if err := DemoData(t.Context(), db, testPasswords, newTestSecrets(t, 2)); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 2)); err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
 
@@ -289,7 +289,7 @@ func TestSeedWebhookRefusesNamesThatDoNotExist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db := openMigratedDatabase(t)
 			secrets := newTestSecrets(t, 1)
-			if err := DemoData(t.Context(), db, testPasswords, secrets); err != nil {
+			if err := DemoData(t.Context(), db, testPasswords, Receiver{}, secrets); err != nil {
 				t.Fatalf("seed: %v", err)
 			}
 
@@ -297,5 +297,87 @@ func TestSeedWebhookRefusesNamesThatDoNotExist(t *testing.T) {
 				t.Error("expected an error, got nil")
 			}
 		})
+	}
+}
+
+// 43 characters, the length of a secret the app makes itself.
+var testReceiver = Receiver{URL: "https://hooks.example.org/events", Secret: strings.Repeat("r", 39) + "LAST"}
+
+func TestDemoDataPointsTheMembersDev01WebhookAtTheReceiver(t *testing.T) {
+	db := openMigratedDatabase(t)
+	secrets := newTestSecrets(t, 1)
+	if err := DemoData(t.Context(), db, testPasswords, testReceiver, secrets); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	for _, demo := range demoWebhooks {
+		found := findWebhook(t, db, demo.team, demo.environment)
+		secret, err := secrets.Open(found.ciphertext)
+		if err != nil {
+			t.Fatalf("open the secret of the %s webhook for %s: %v", demo.team, demo.environment, err)
+		}
+
+		if demo.team == memberTeam && demo.environment == "dev01" {
+			if found.url != testReceiver.URL {
+				t.Errorf("the member's dev01 webhook points at %q, want the receiver", found.url)
+			}
+			if string(secret) != testReceiver.Secret || found.lastFour != "LAST" {
+				t.Errorf("the member's dev01 webhook does not hold the receiver's secret (last four %q)", found.lastFour)
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM webhook_events WHERE webhook_id = ?", found.id); got != len(demo.events) {
+				t.Errorf("subscribed to %d events, want %d", got, len(demo.events))
+			}
+			continue
+		}
+		if found.url != demo.url {
+			t.Errorf("the %s webhook for %s points at %q, want %q", demo.team, demo.environment, found.url, demo.url)
+		}
+		if string(secret) == testReceiver.Secret {
+			t.Errorf("the %s webhook for %s holds the receiver's secret", demo.team, demo.environment)
+		}
+	}
+
+	if got := countRows(t, db, "SELECT count(*) FROM webhooks"); got != len(demoWebhooks) {
+		t.Errorf("webhooks has %d rows, want %d", got, len(demoWebhooks))
+	}
+	if demoWebhooks[0].url == testReceiver.URL || demoWebhooks[0].secret != "" {
+		t.Error("seeding with a receiver changed the list that every later seed starts from")
+	}
+}
+
+func TestDemoDataDoesNotRepointAWebhookThatIsAlreadyThere(t *testing.T) {
+	db := openMigratedDatabase(t)
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	before := findWebhook(t, db, memberTeam, "dev01")
+
+	if err := DemoData(t.Context(), db, testPasswords, testReceiver, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+
+	after := findWebhook(t, db, memberTeam, "dev01")
+	if after.url != before.url || !bytes.Equal(after.ciphertext, before.ciphertext) {
+		t.Errorf("the second seed changed an existing webhook: it now points at %q", after.url)
+	}
+}
+
+func TestDemoDataRefusesAReceiverWithAShortSecret(t *testing.T) {
+	for _, length := range []int{0, 4, 31} {
+		db := openMigratedDatabase(t)
+		receiver := Receiver{URL: testReceiver.URL, Secret: strings.Repeat("r", length)}
+
+		if err := DemoData(t.Context(), db, testPasswords, receiver, newTestSecrets(t, 1)); err == nil {
+			t.Errorf("a receiver secret of %d characters was accepted", length)
+		}
+		if got := countRows(t, db, "SELECT count(*) FROM teams"); got != 0 {
+			t.Errorf("teams has %d rows after a refused seed, want 0", got)
+		}
+	}
+
+	db := openMigratedDatabase(t)
+	receiver := Receiver{URL: testReceiver.URL, Secret: strings.Repeat("r", 32)}
+	if err := DemoData(t.Context(), db, testPasswords, receiver, newTestSecrets(t, 1)); err != nil {
+		t.Errorf("a receiver secret of 32 characters was refused: %v", err)
 	}
 }

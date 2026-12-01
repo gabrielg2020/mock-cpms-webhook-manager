@@ -2,7 +2,7 @@
 	email {$ACME_EMAIL}
 }
 
-{$DOMAIN} {
+(public_site) {
 	encode zstd gzip
 
 	header {
@@ -10,6 +10,15 @@
 		-Server
 		-Via
 	}
+}
 
+{$DOMAIN} {
+	import public_site
 	reverse_proxy app:8080
+}
+
+# The demo receiver has its own host name, so the two share no cookies and no origin.
+hooks.{$DOMAIN} {
+	import public_site
+	reverse_proxy receiver:8081
 }
