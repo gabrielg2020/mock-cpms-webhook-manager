@@ -183,6 +183,9 @@ jobs:
             exit 1
           fi
 
+      - name: Smoke test the demo receiver from the same image
+        run: bash .github/scripts/smoke-test-receiver.sh "$IMAGE"
+
       - name: Export image for scanning
         run: docker save "$IMAGE" --output image.tar
 
