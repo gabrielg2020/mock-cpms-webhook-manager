@@ -31,3 +31,12 @@ func TestNewSecretIsDifferentEachTime(t *testing.T) {
 		seen[secret] = true
 	}
 }
+
+func TestLastFour(t *testing.T) {
+	if got := LastFour("0123456789abcdefghijklmnopqrstuvwxyz"); got != "wxyz" {
+		t.Errorf("LastFour = %q, want wxyz", got)
+	}
+	if MinSecretLength != 32 {
+		t.Errorf("MinSecretLength = %d, want 32, the length of an HMAC-SHA256 output", MinSecretLength)
+	}
+}

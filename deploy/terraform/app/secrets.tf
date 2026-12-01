@@ -16,6 +16,12 @@ ephemeral "random_bytes" "secret_encryption_key" {
   length = 32
 }
 
+# Letters and digits only, 43 of them: the length of a signing secret the app makes itself.
+ephemeral "random_password" "receiver_signing_secret" {
+  length  = 43
+  special = false
+}
+
 resource "aws_ssm_parameter" "seed_admin_password" {
   name             = "/${local.name}/seed_admin_password"
   description      = "Password the demo admin account is given when an empty database is seeded"
@@ -37,5 +43,13 @@ resource "aws_ssm_parameter" "secret_encryption_key" {
   description      = "AES-256 key, base64 encoded, that encrypts webhook signing secrets in the database"
   type             = "SecureString"
   value_wo         = ephemeral.random_bytes.secret_encryption_key.base64
+  value_wo_version = 1
+}
+
+resource "aws_ssm_parameter" "receiver_signing_secret" {
+  name             = "/${local.name}/receiver_signing_secret"
+  description      = "Signing secret held by the demo receiver and by the seeded webhook that points at it"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.receiver_signing_secret.result
   value_wo_version = 1
 }

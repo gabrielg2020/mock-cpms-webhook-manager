@@ -5,7 +5,7 @@ resource "aws_ssm_document" "deploy_app" {
 
   content = jsonencode({
     schemaVersion = "2.2"
-    description   = "Run deploy-app, which pulls the image named in the image tag parameter and replaces the app container"
+    description   = "Run deploy-app, which pulls the image named in the image tag parameter and replaces the app and demo receiver containers"
     mainSteps = [{
       action = "aws:runShellScript"
       name   = "deployApp"

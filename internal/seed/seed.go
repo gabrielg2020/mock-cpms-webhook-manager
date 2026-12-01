@@ -17,6 +17,10 @@ const (
 	MemberEmail = "member@example.com"
 	memberTeam  = "MOT"
 	otherTeam   = "Theory Test"
+
+	// The member may send test events from this webhook and view its signing secret, so
+	// it is the one pointed at the demo receiver.
+	receiverEnvironment = "dev01"
 )
 
 var teams = []string{memberTeam, otherTeam}
@@ -24,6 +28,13 @@ var teams = []string{memberTeam, otherTeam}
 type Passwords struct {
 	Admin  string
 	Member string
+}
+
+// Receiver is the demo receiver: where it takes deliveries, and the signing secret it has
+// been given. The zero value means there is none.
+type Receiver struct {
+	URL    string
+	Secret string
 }
 
 var environments = []store.SeedEnvironmentParams{
@@ -44,8 +55,10 @@ type demoWebhook struct {
 	team        string
 	environment string
 	url         string
-	active      int64
-	events      []string
+	// secret is the signing secret to store. Empty means a new one that nobody knows.
+	secret string
+	active int64
+	events []string
 }
 
 var allEvents = []string{"payment.succeeded", "payment.failed", "refund.succeeded", "refund.failed"}
@@ -70,8 +83,10 @@ func seedWebhook(ctx context.Context, queries *store.Queries, secrets *secretbox
 		return fmt.Errorf("find environment: %w", err)
 	}
 
-	// Nobody ever sees a seeded secret. A team gets one it knows by rotating it.
 	secret, lastFour := webhook.NewSecret()
+	if demo.secret != "" {
+		secret, lastFour = demo.secret, webhook.LastFour(demo.secret)
+	}
 	id, err := queries.SeedWebhook(ctx, store.SeedWebhookParams{
 		TeamID:           team.ID,
 		EnvironmentID:    environment.ID,
@@ -102,7 +117,15 @@ func seedWebhook(ctx context.Context, queries *store.Queries, secrets *secretbox
 
 // DemoData adds whatever demo data is missing and leaves existing rows alone, therefore
 // safe to run on every start. It runs one transaction.
-func DemoData(ctx context.Context, db *sql.DB, passwords Passwords, secrets *secretbox.Box) error {
+//
+// With a receiver, the member team's dev01 webhook is created pointing at it and holding
+// its secret, so that a test event sent from that webhook is one the receiver accepts.
+// A webhook that is already there is left as it is, whatever it points at.
+func DemoData(ctx context.Context, db *sql.DB, passwords Passwords, receiver Receiver, secrets *secretbox.Box) error {
+	if receiver.URL != "" && len(receiver.Secret) < webhook.MinSecretLength {
+		return fmt.Errorf("the demo receiver's signing secret must be at least %d characters", webhook.MinSecretLength)
+	}
+
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -152,6 +175,9 @@ func DemoData(ctx context.Context, db *sql.DB, passwords Passwords, secrets *sec
 	}
 
 	for _, demo := range demoWebhooks {
+		if receiver.URL != "" && demo.team == memberTeam && demo.environment == receiverEnvironment {
+			demo.url, demo.secret = receiver.URL, receiver.Secret
+		}
 		if err := seedWebhook(ctx, queries, secrets, demo); err != nil {
 			return fmt.Errorf("seed webhook for %s %s: %w", demo.team, demo.environment, err)
 		}

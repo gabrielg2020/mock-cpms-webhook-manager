@@ -17,6 +17,9 @@ func encoded(key []byte) string {
 	return base64.StdEncoding.EncodeToString(key)
 }
 
+// 32 characters, the shortest the app accepts.
+var testReceiverSecret = strings.Repeat("r", 32)
+
 func TestLoad(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -69,6 +72,64 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "reads the demo receiver's address and secret",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_RECEIVER_URL": "https://hooks.example.org/events", "SEED_RECEIVER_SECRET": testReceiverSecret,
+			},
+			want: Config{
+				Environment: "development", ListenAddr: ":8080", DatabasePath: "data/app.db",
+				SeedDemoData: true, SeedAdminPassword: "admin-password-1", SeedMemberPassword: "member-password-1",
+				SeedReceiverURL: "https://hooks.example.org/events", SeedReceiverSecret: testReceiverSecret,
+				SecureCookies: true,
+			},
+		},
+		{
+			name: "ignores the demo receiver when seeding is off",
+			env:  map[string]string{"SEED_RECEIVER_URL": "https://hooks.example.org/events", "SEED_RECEIVER_SECRET": testReceiverSecret},
+			want: Config{Environment: "development", ListenAddr: ":8080", DatabasePath: "data/app.db", SecureCookies: true},
+		},
+		{
+			name: "rejects a demo receiver address without its secret",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_RECEIVER_URL": "https://hooks.example.org/events",
+			},
+			wantErr: true,
+		},
+		{
+			name: "rejects a demo receiver secret without its address",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_RECEIVER_SECRET": testReceiverSecret,
+			},
+			wantErr: true,
+		},
+		{
+			name: "rejects a demo receiver secret one character short",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_RECEIVER_URL": "https://hooks.example.org/events", "SEED_RECEIVER_SECRET": testReceiverSecret[1:],
+			},
+			wantErr: true,
+		},
+		{
+			name: "rejects a demo receiver address that is not https",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_RECEIVER_URL": "http://hooks.example.org/events", "SEED_RECEIVER_SECRET": testReceiverSecret,
+			},
+			wantErr: true,
+		},
+		{
+			name: "rejects a demo receiver address on another port",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_RECEIVER_URL": "https://hooks.example.org:8081/events", "SEED_RECEIVER_SECRET": testReceiverSecret,
+			},
+			wantErr: true,
+		},
+		{
 			name: "lets development turn secure cookies off",
 			env:  map[string]string{"SECURE_COOKIES": "false"},
 			want: Config{Environment: "development", ListenAddr: ":8080", DatabasePath: "data/app.db"},
@@ -93,6 +154,8 @@ func TestLoad(t *testing.T) {
 			t.Setenv("SEED_DEMO_DATA", "")
 			t.Setenv("SEED_ADMIN_PASSWORD", "")
 			t.Setenv("SEED_MEMBER_PASSWORD", "")
+			t.Setenv("SEED_RECEIVER_URL", "")
+			t.Setenv("SEED_RECEIVER_SECRET", "")
 			t.Setenv("SECURE_COOKIES", "")
 			t.Setenv("SECRET_ENCRYPTION_KEY", encoded(testKey))
 			for key, value := range testCase.env {
@@ -132,6 +195,31 @@ func TestLoadNeverPutsAPasswordInAnErrorMessage(t *testing.T) {
 	for _, password := range []string{"hunter2", "letmein"} {
 		if strings.Contains(err.Error(), password) {
 			t.Errorf("error message contains the password %q: %v", password, err)
+		}
+	}
+}
+
+func TestLoadNeverPutsTheReceiversSecretOrAddressInAnErrorMessage(t *testing.T) {
+	t.Setenv("SECRET_ENCRYPTION_KEY", encoded(testKey))
+	t.Setenv("SEED_DEMO_DATA", "true")
+	t.Setenv("SEED_ADMIN_PASSWORD", "admin-password-1")
+	t.Setenv("SEED_MEMBER_PASSWORD", "member-password-1")
+	t.Setenv("SEED_RECEIVER_URL", "http://hooks.example.org/events?token=address-marker")
+	t.Setenv("SEED_RECEIVER_SECRET", "secret-marker")
+
+	_, err := Load()
+
+	if err == nil {
+		t.Fatal("expected an error for a short secret and an http address, got nil")
+	}
+	for _, want := range []string{"SEED_RECEIVER_URL", "SEED_RECEIVER_SECRET"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not name %s: %v", want, err)
+		}
+	}
+	for _, unwanted := range []string{"secret-marker", "address-marker"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Errorf("error message contains %q: %v", unwanted, err)
 		}
 	}
 }
