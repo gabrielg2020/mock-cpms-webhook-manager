@@ -22,6 +22,7 @@ env:
   DEPLOY_DOCUMENT: mock-cpms-webhook-manager-deploy-app
   INSTANCE_NAME: mock-cpms-webhook-manager
   APP_URL: https://uni.gabrielg.tech
+  RECEIVER_URL: https://hooks.uni.gabrielg.tech
 
 jobs:
   publish:
@@ -109,17 +110,21 @@ jobs:
       - name: Deploy the new image
         run: bash .github/scripts/deploy-to-server.sh "$IMAGE_TAG"
 
-      - name: Check the public endpoint
+      - name: Check the public endpoints
         run: |
-          for _ in $(seq 1 10); do
-            if [ "$(curl --silent --output /dev/null --write-out '%{http_code}' "${APP_URL}/healthz")" = "204" ]; then
-              echo "### Deployed \`${IMAGE_TAG}\` to ${APP_URL}" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::${APP_URL}/healthz did not return 204 after the deploy"
-          exit 1
+          healthy() {
+            for _ in $(seq 1 10); do
+              if [ "$(curl --silent --output /dev/null --write-out '%{http_code}' "$1/healthz")" = "204" ]; then
+                return 0
+              fi
+              sleep 2
+            done
+            echo "::error::$1/healthz did not return 204 after the deploy"
+            return 1
+          }
+          healthy "$APP_URL"
+          healthy "$RECEIVER_URL"
+          echo "### Deployed \`${IMAGE_TAG}\` to ${APP_URL} and ${RECEIVER_URL}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Roll back to the previous image
         if: failure() && steps.previous.outputs.tag != '' && steps.previous.outputs.tag != env.IMAGE_TAG
