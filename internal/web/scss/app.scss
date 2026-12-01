@@ -11,3 +11,14 @@
   font-size: 1em;
   overflow-wrap: anywhere;
 }
+
+// The audit log has more columns than a narrow screen has room for. The table keeps a
+// width its columns can be read at and scrolls sideways inside its own box, so the page
+// itself does not.
+.app-table-scroll {
+  overflow-x: auto;
+
+  .govuk-table {
+    min-width: 45em;
+  }
+}

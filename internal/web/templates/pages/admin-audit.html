@@ -1,0 +1,87 @@
+{{ define "title" }}Audit log{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin" class="govuk-back-link">Back to administration</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-full">
+    <h1 class="govuk-heading-l">Audit log</h1>
+
+    <p class="govuk-body">Who did what, newest first. Entries cannot be changed or deleted.</p>
+
+    <form method="get" action="/admin/audit" novalidate>
+      <div class="govuk-form-group">
+        <label class="govuk-label" for="action">Show</label>
+        <select class="govuk-select" id="action" name="action">
+          <option value="">Every action</option>
+          {{ range .Page.Options }}
+          <option value="{{ .Code }}"{{ if .Selected }} selected{{ end }}>{{ .Label }}</option>
+          {{ end }}
+        </select>
+      </div>
+      <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Apply filter</button>
+    </form>
+
+    {{ if .Page.Entries }}
+    <p class="govuk-body">Showing {{ .Page.First }} to {{ .Page.Last }} of {{ .Page.Total }} entries</p>
+
+    <div class="app-table-scroll" role="region" aria-label="Audit log entries" tabindex="0">
+    <table class="govuk-table">
+      <caption class="govuk-table__caption govuk-visually-hidden">Audit log entries</caption>
+      <thead class="govuk-table__head">
+        <tr class="govuk-table__row">
+          <th scope="col" class="govuk-table__header">When</th>
+          <th scope="col" class="govuk-table__header">Who</th>
+          <th scope="col" class="govuk-table__header">What</th>
+          <th scope="col" class="govuk-table__header">From</th>
+          <th scope="col" class="govuk-table__header">Request</th>
+        </tr>
+      </thead>
+      <tbody class="govuk-table__body">
+        {{ range .Page.Entries }}
+        <tr class="govuk-table__row">
+          <td class="govuk-table__cell"><time datetime="{{ .Timestamp }}">{{ .When }}</time></td>
+          <td class="govuk-table__cell">{{ if .Who }}{{ .Who }}{{ else }}An account that has been deleted{{ end }}</td>
+          <td class="govuk-table__cell">{{ .Action }}{{ if .Subject }}: {{ .Subject }}{{ end }}</td>
+          <td class="govuk-table__cell">{{ .Address }}</td>
+          <td class="govuk-table__cell"><code class="app-secret">{{ .RequestID }}</code></td>
+        </tr>
+        {{ end }}
+      </tbody>
+    </table>
+    </div>
+
+    {{ if or .Page.Previous .Page.Next }}
+    <p class="govuk-body">Page {{ .Page.Page }} of {{ .Page.Pages }}</p>
+
+    <nav class="govuk-pagination" aria-label="Pagination">
+      {{ if .Page.Previous }}
+      <div class="govuk-pagination__prev">
+        <a class="govuk-link govuk-pagination__link" href="{{ .Page.Previous }}" rel="prev">
+          <svg class="govuk-pagination__icon govuk-pagination__icon--prev" xmlns="http://www.w3.org/2000/svg" height="13" width="15" aria-hidden="true" focusable="false" viewBox="0 0 15 13">
+            <path d="m6.5938-0.0078125-6.7266 6.7266 6.7441 6.4062 1.377-1.449-4.1856-3.9768h12.896v-2h-12.984l4.2931-4.293-1.414-1.414z"></path>
+          </svg>
+          <span class="govuk-pagination__link-title">Previous<span class="govuk-visually-hidden"> page</span></span>
+        </a>
+      </div>
+      {{ end }}
+      {{ if .Page.Next }}
+      <div class="govuk-pagination__next">
+        <a class="govuk-link govuk-pagination__link" href="{{ .Page.Next }}" rel="next">
+          <span class="govuk-pagination__link-title">Next<span class="govuk-visually-hidden"> page</span></span>
+          <svg class="govuk-pagination__icon govuk-pagination__icon--next" xmlns="http://www.w3.org/2000/svg" height="13" width="15" aria-hidden="true" focusable="false" viewBox="0 0 15 13">
+            <path d="m8.107-0.0078125-1.4136 1.414 4.2926 4.293h-12.986v2h12.896l-4.1855 3.9766 1.377 1.4492 6.7441-6.4062-6.7246-6.7266z"></path>
+          </svg>
+        </a>
+      </div>
+      {{ end }}
+    </nav>
+    {{ end }}
+    {{ else }}
+    <p class="govuk-body">{{ if .Page.Filtered }}There are no entries for this action.{{ else }}Nothing has been recorded yet.{{ end }}</p>
+    {{ end }}
+  </div>
+</div>
+{{ end }}
