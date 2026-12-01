@@ -74,8 +74,12 @@ func (app *Application) webhookTestEvent(w http.ResponseWriter, r *http.Request)
 	if delivery.Outcome == webhook.Delivered {
 		app.logger.Info("test event delivered", attributes...)
 	} else {
-		// The error can name the address a host led to. It goes to the log and not to the page.
-		app.logger.Warn("test event not delivered", append(attributes, "error", fmt.Sprint(delivery.Err))...)
+		// A destination that answered and refused the event leaves no error, only a status.
+		if delivery.Err != nil {
+			// The error can name the address a host led to. It goes to the log and not to the page.
+			attributes = append(attributes, "error", delivery.Err.Error())
+		}
+		app.logger.Warn("test event not delivered", attributes...)
 	}
 
 	app.render(w, r, http.StatusOK, "webhook-test-event", webhookTestEventPage{

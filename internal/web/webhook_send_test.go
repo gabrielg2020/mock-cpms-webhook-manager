@@ -223,8 +223,12 @@ func TestATestEventThatIsNotDelivered(t *testing.T) {
 			if len(lines) != 1 || lines[0]["level"] != "WARN" || lines[0]["outcome"] != testCase.delivery.Outcome.String() {
 				t.Fatalf("logged %v, want one warning naming the outcome", lines)
 			}
-			if testCase.delivery.Err != nil && lines[0]["error"] != testCase.delivery.Err.Error() {
-				t.Errorf("the log has error %v, want %v", lines[0]["error"], testCase.delivery.Err)
+			logged, hasError := lines[0]["error"]
+			if testCase.delivery.Err != nil && logged != testCase.delivery.Err.Error() {
+				t.Errorf("the log has error %v, want %v", logged, testCase.delivery.Err)
+			}
+			if testCase.delivery.Err == nil && hasError {
+				t.Errorf("the log has error %v, although the destination answered and there was none", logged)
 			}
 			if testEvents(t, app) != 1 {
 				t.Error("the attempt was not recorded")
