@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Demo webhook receiver</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="/static/receiver.css">
+  </head>
+  <body>
+    <header class="banner">
+      <p class="banner__name">Demo webhook receiver</p>
+    </header>
+
+    <main>
+      <p class="notice">This is a university coursework demo, not a government service. All data is fake.</p>
+
+      <h1>Events received from the Mock CPMS Webhook Manager</h1>
+      <p>This site stands in for a service team's own system: the destination a webhook sends events to. It accepts a delivery only when both of these are true.</p>
+      <ul>
+        <li>The signature in <code>X-Webhook-Signature</code> matches the one this site works out for itself, from the timestamp, the body and the signing secret it has been given.</li>
+        <li>The timestamp in <code>X-Webhook-Timestamp</code> is within 5 minutes of the time the delivery arrives, so a copied delivery cannot be sent again later.</li>
+      </ul>
+      <p>An event it has already accepted is answered in the same way and not listed twice.</p>
+
+      <dl class="totals">
+        <div>
+          <dt>Accepted</dt>
+          <dd>{{ .Totals.Accepted }}</dd>
+        </div>
+        <div>
+          <dt>Repeats ignored</dt>
+          <dd>{{ .Totals.Repeats }}</dd>
+        </div>
+        <div>
+          <dt>Refused</dt>
+          <dd>{{ .Totals.Refused }}</dd>
+        </div>
+      </dl>
+      <p>Counted since this site last started, on {{ .Started }}. It keeps the last {{ .MaxAccepted }} events and the last {{ .MaxRefused }} refusals in memory, and nothing on disk.</p>
+      <p><a href="/">Check for new deliveries</a></p>
+
+      <h2>Events accepted</h2>
+      {{ if .Accepted }}
+      <ul class="deliveries">
+        {{ range .Accepted }}
+        <li>
+          <h3><code>{{ .ID }}</code></h3>
+          <p class="detail"><code>{{ .Type }}</code>{{ if .Test }} <strong class="tag">Test</strong>{{ end }}</p>
+          <p class="detail">Received {{ .Received }}.</p>
+          <details>
+            <summary>Show the body</summary>
+            <pre>{{ .Body }}</pre>
+          </details>
+        </li>
+        {{ end }}
+      </ul>
+      {{ else }}
+      <p>No events have been accepted yet.</p>
+      {{ end }}
+
+      <h2>Deliveries refused</h2>
+      <p>Nothing that was sent in a refused delivery is kept or shown, because none of it can be trusted.</p>
+      {{ if .Refused }}
+      <ul class="deliveries">
+        {{ range .Refused }}
+        <li>
+          <h3>{{ .Why }}</h3>
+          <p class="detail">Received {{ .Received }}. Answered with status {{ .Status }}.</p>
+        </li>
+        {{ end }}
+      </ul>
+      {{ else }}
+      <p>No deliveries have been refused yet.</p>
+      {{ end }}
+    </main>
+  </body>
+</html>
