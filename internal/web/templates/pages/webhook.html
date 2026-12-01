@@ -57,13 +57,16 @@
       </div>
     </dl>
 
-    {{ if or .Page.MayChange .Page.MayViewSecret .Page.MayDelete }}
+    {{ if or .Page.MayChange .Page.MayViewSecret .Page.MayRotateSecret .Page.MayDelete }}
     <div class="govuk-button-group">
       {{ if .Page.MayChange }}
       <a href="/webhooks/{{ .Page.Webhook.ID }}/edit" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Change webhook</a>
       {{ end }}
       {{ if .Page.MayViewSecret }}
       <a href="/webhooks/{{ .Page.Webhook.ID }}/signing-secret" role="button" draggable="false" class="govuk-button govuk-button--secondary" data-module="govuk-button">View signing secret</a>
+      {{ end }}
+      {{ if .Page.MayRotateSecret }}
+      <a href="/webhooks/{{ .Page.Webhook.ID }}/rotate-secret" role="button" draggable="false" class="govuk-button govuk-button--secondary" data-module="govuk-button">Rotate signing secret</a>
       {{ end }}
       {{ if .Page.MayDelete }}
       <a href="/webhooks/{{ .Page.Webhook.ID }}/delete" role="button" draggable="false" class="govuk-button govuk-button--warning" data-module="govuk-button">Delete webhook</a>

@@ -396,6 +396,49 @@ func (q *Queries) ListWebhooksForTeam(ctx context.Context, teamID int64) ([]List
 	return items, nil
 }
 
+const rotateWebhookSecret = `-- name: RotateWebhookSecret :execrows
+UPDATE webhooks
+SET
+  secret_ciphertext = ?,
+  secret_last4 = ?,
+  version = version + 1,
+  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+  updated_by = ?
+WHERE
+  id = ?
+  AND team_id = ?
+  AND environment_id = ?
+  AND version = ?
+`
+
+type RotateWebhookSecretParams struct {
+	SecretCiphertext []byte
+	SecretLast4      string
+	UpdatedBy        sql.NullInt64
+	ID               int64
+	TeamID           int64
+	EnvironmentID    int64
+	Version          int64
+}
+
+// Replaces nothing unless the webhook is still the one that was checked: the same team
+// and environment, at the version the confirmation page was drawn from.
+func (q *Queries) RotateWebhookSecret(ctx context.Context, arg RotateWebhookSecretParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rotateWebhookSecret,
+		arg.SecretCiphertext,
+		arg.SecretLast4,
+		arg.UpdatedBy,
+		arg.ID,
+		arg.TeamID,
+		arg.EnvironmentID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateWebhook = `-- name: UpdateWebhook :execrows
 UPDATE webhooks
 SET

@@ -126,6 +126,21 @@ WHERE
   AND team_id = ?
   AND environment_id = ?
   AND version = ?;
+-- name: RotateWebhookSecret :execrows
+-- Replaces nothing unless the webhook is still the one that was checked: the same team
+-- and environment, at the version the confirmation page was drawn from.
+UPDATE webhooks
+SET
+  secret_ciphertext = ?,
+  secret_last4 = ?,
+  version = version + 1,
+  updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+  updated_by = ?
+WHERE
+  id = ?
+  AND team_id = ?
+  AND environment_id = ?
+  AND version = ?;
 -- name: DeleteWebhookEvents :exec
 DELETE FROM webhook_events
 WHERE

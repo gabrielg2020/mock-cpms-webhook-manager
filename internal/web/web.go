@@ -149,6 +149,8 @@ func (app *Application) Routes() http.Handler {
 			private.Post("/webhooks/new", app.webhookCreate)
 			private.Get("/webhooks/{id}", app.webhookDetail)
 			private.Get("/webhooks/{id}/signing-secret", app.webhookSecret)
+			private.Get("/webhooks/{id}/rotate-secret", app.webhookRotateForm)
+			private.Post("/webhooks/{id}/rotate-secret", app.webhookRotate)
 			private.Get("/webhooks/{id}/edit", app.webhookEditForm)
 			private.Post("/webhooks/{id}/edit", app.webhookUpdate)
 			private.Get("/webhooks/{id}/delete", app.webhookDeleteForm)

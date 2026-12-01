@@ -95,11 +95,12 @@ func TestWebhookPageOffersOnlyWhatTheUserMayDo(t *testing.T) {
 		environment string
 		change      bool
 		secret      bool
+		rotate      bool
 		remove      bool
 	}{
-		"a member outside production": {cookie: member, environment: "dev01", change: true, secret: true},
+		"a member outside production": {cookie: member, environment: "dev01", change: true, secret: true, rotate: true},
 		"a member in production":      {cookie: member, environment: "prod"},
-		"an admin in production":      {cookie: admin, environment: "prod", change: true, secret: true, remove: true},
+		"an admin in production":      {cookie: admin, environment: "prod", change: true, secret: true, rotate: true, remove: true},
 	}
 
 	for name, testCase := range testCases {
@@ -108,12 +109,12 @@ func TestWebhookPageOffersOnlyWhatTheUserMayDo(t *testing.T) {
 
 			body := send(t, routes, http.MethodGet, path, nil, testCase.cookie).Body.String()
 
-			for action, want := range map[string]bool{"/edit": testCase.change, "/signing-secret": testCase.secret, "/delete": testCase.remove} {
+			for action, want := range map[string]bool{"/edit": testCase.change, "/signing-secret": testCase.secret, "/rotate-secret": testCase.rotate, "/delete": testCase.remove} {
 				if got := strings.Contains(body, `<a href="`+path+action+`" role="button"`); got != want {
 					t.Errorf("button for %s shown = %t, want %t", action, got, want)
 				}
 			}
-			if anyButton := testCase.change || testCase.secret || testCase.remove; strings.Contains(body, "govuk-button-group") != anyButton {
+			if anyButton := testCase.change || testCase.secret || testCase.rotate || testCase.remove; strings.Contains(body, "govuk-button-group") != anyButton {
 				t.Error("the page has a group of buttons with none in it, or buttons with no group")
 			}
 		})

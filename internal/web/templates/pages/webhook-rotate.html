@@ -1,0 +1,57 @@
+{{ define "title" }}{{ if .Page.Conflict }}Error: {{ end }}Rotate the signing secret of the {{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}{{ end }}
+
+{{ define "before-content" }}
+<a href="/webhooks/{{ .Page.Webhook.ID }}" class="govuk-back-link">Back to the webhook</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.Conflict }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>This webhook has changed since you opened this page. Its signing secret was left as it is now.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#rotate">Check the details below, which are now up to date, then confirm again if you still want a new secret</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ end }}
+
+    <h1 class="govuk-heading-l">Are you sure you want to rotate the signing secret of the {{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}?</h1>
+
+    <p class="govuk-body">Rotating replaces the signing secret with a new one. Do it if someone who should not have the secret may have seen it.</p>
+
+    <dl class="govuk-summary-list">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Destination URL</dt>
+        <dd class="govuk-summary-list__value govuk-!-text-break-word">{{ .Page.Webhook.URL }}</dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Signing secret</dt>
+        <dd class="govuk-summary-list__value">Ends with {{ .Page.SecretLastFour }}</dd>
+      </div>
+    </dl>
+
+    <div class="govuk-warning-text">
+      <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
+      <strong class="govuk-warning-text__text">
+        <span class="govuk-visually-hidden">Warning</span>
+        CPMS will sign events with the new secret straight away. Your service will reject them until it has the new secret. You cannot get the old secret back.
+      </strong>
+    </div>
+
+    <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/rotate-secret" novalidate>
+      <input type="hidden" name="version" value="{{ .Page.Version }}">
+
+      <div class="govuk-button-group">
+        <button type="submit" id="rotate" class="govuk-button govuk-button--warning" data-module="govuk-button" data-prevent-double-click="true">Rotate signing secret</button>
+        <a class="govuk-link" href="/webhooks/{{ .Page.Webhook.ID }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

@@ -15,6 +15,7 @@ const (
 	auditWebhookUpdated = "webhook.updated"
 	auditWebhookDeleted = "webhook.deleted"
 	auditSecretViewed   = "webhook.secret_viewed"
+	auditSecretRotated  = "webhook.secret_rotated"
 	auditTestEventSent  = "webhook.test_event_sent"
 )
 

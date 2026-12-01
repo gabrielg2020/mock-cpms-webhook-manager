@@ -39,6 +39,9 @@ type Querier interface {
 	ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error)
 	ListWebhooksForTeam(ctx context.Context, teamID int64) ([]ListWebhooksForTeamRow, error)
 	LockUser(ctx context.Context, arg LockUserParams) error
+	// Replaces nothing unless the webhook is still the one that was checked: the same team
+	// and environment, at the version the confirmation page was drawn from.
+	RotateWebhookSecret(ctx context.Context, arg RotateWebhookSecretParams) (int64, error)
 	SaveSession(ctx context.Context, arg SaveSessionParams) error
 	SeedEnvironment(ctx context.Context, arg SeedEnvironmentParams) error
 	SeedEventType(ctx context.Context, arg SeedEventTypeParams) error

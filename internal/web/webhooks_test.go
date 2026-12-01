@@ -392,7 +392,7 @@ func TestWebhookPagesEscapeWhatTheyShow(t *testing.T) {
 		t.Fatalf("change the URL: %v", err)
 	}
 
-	for _, target := range []string{"/webhooks", path} {
+	for _, target := range []string{"/webhooks", path, path + "/rotate-secret"} {
 		body := send(t, routes, http.MethodGet, target, nil, member).Body.String()
 
 		if strings.Contains(body, "<script>alert(1)</script>") {
