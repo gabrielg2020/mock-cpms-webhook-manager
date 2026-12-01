@@ -33,15 +33,16 @@ type webhookListPage struct {
 }
 
 type webhookDetailPage struct {
-	Notice         string
-	Webhook        webhookSummary
-	Events         []store.EventType
-	SecretLastFour string
-	MayChange      bool
-	MayViewSecret  bool
-	MayDelete      bool
-	MaySendTest    bool
-	UpdatedOn      string
+	Notice          string
+	Webhook         webhookSummary
+	Events          []store.EventType
+	SecretLastFour  string
+	MayChange       bool
+	MayViewSecret   bool
+	MayRotateSecret bool
+	MayDelete       bool
+	MaySendTest     bool
+	UpdatedOn       string
 }
 
 func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
@@ -123,15 +124,16 @@ func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	app.render(w, r, http.StatusOK, "webhook", webhookDetailPage{
-		Notice:         app.sessions.PopString(r.Context(), sessionNotice),
-		Webhook:        summaryOf(row),
-		Events:         events,
-		SecretLastFour: row.SecretLast4,
-		MayChange:      authz.Allowed(user.Subject, authz.UpdateWebhook, targetOf(row)),
-		MayViewSecret:  authz.Allowed(user.Subject, authz.ViewSecret, targetOf(row)),
-		MayDelete:      authz.Allowed(user.Subject, authz.DeleteWebhook, targetOf(row)),
-		MaySendTest:    authz.Allowed(user.Subject, authz.SendTestEvent, targetOf(row)),
-		UpdatedOn:      displayDate(row.UpdatedAt),
+		Notice:          app.sessions.PopString(r.Context(), sessionNotice),
+		Webhook:         summaryOf(row),
+		Events:          events,
+		SecretLastFour:  row.SecretLast4,
+		MayChange:       authz.Allowed(user.Subject, authz.UpdateWebhook, targetOf(row)),
+		MayViewSecret:   authz.Allowed(user.Subject, authz.ViewSecret, targetOf(row)),
+		MayRotateSecret: authz.Allowed(user.Subject, authz.RotateSecret, targetOf(row)),
+		MayDelete:       authz.Allowed(user.Subject, authz.DeleteWebhook, targetOf(row)),
+		MaySendTest:     authz.Allowed(user.Subject, authz.SendTestEvent, targetOf(row)),
+		UpdatedOn:       displayDate(row.UpdatedAt),
 	})
 }
 
