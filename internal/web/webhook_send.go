@@ -105,6 +105,9 @@ func explainDelivery(delivery webhook.Delivery) string {
 		if delivery.Status >= 300 && delivery.Status < 400 {
 			return "The destination answered with a redirect. CPMS does not follow redirects, so the event was not delivered."
 		}
+		if delivery.Status == http.StatusUnauthorized || delivery.Status == http.StatusForbidden {
+			return "The destination received the test event and refused it. That usually means the signature did not match. If the signing secret has been rotated, your service needs the new one."
+		}
 		return "The destination received the test event and did not accept it."
 	case webhook.NotAllowed:
 		return "Nothing was sent. CPMS only sends events to public internet addresses, over HTTPS on port 443."

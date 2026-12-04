@@ -37,3 +37,90 @@ func (q *Queries) AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) er
 	)
 	return err
 }
+
+const countAuditEntries = `-- name: CountAuditEntries :one
+SELECT
+  COUNT(*)
+FROM
+  audit_log
+WHERE
+  CAST(?1 AS TEXT) = ''
+  OR action = CAST(?1 AS TEXT)
+`
+
+func (q *Queries) CountAuditEntries(ctx context.Context, action string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAuditEntries, action)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const listAuditEntries = `-- name: ListAuditEntries :many
+SELECT
+  audit_log.id,
+  audit_log.created_at,
+  audit_log.action,
+  audit_log.detail,
+  audit_log.ip_address,
+  audit_log.request_id,
+  users.email AS user_email
+FROM
+  audit_log
+LEFT JOIN users
+  ON users.id = audit_log.user_id
+WHERE
+  CAST(?1 AS TEXT) = ''
+  OR audit_log.action = CAST(?1 AS TEXT)
+ORDER BY
+  audit_log.id DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type ListAuditEntriesParams struct {
+	Action   string
+	Skip     int64
+	PageSize int64
+}
+
+type ListAuditEntriesRow struct {
+	ID        int64
+	CreatedAt string
+	Action    string
+	Detail    string
+	IPAddress sql.NullString
+	RequestID sql.NullString
+	UserEmail sql.NullString
+}
+
+// Newest first. An empty action means every action. The user is joined from the left,
+// because an entry outlives the account that made it.
+func (q *Queries) ListAuditEntries(ctx context.Context, arg ListAuditEntriesParams) ([]ListAuditEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAuditEntries, arg.Action, arg.Skip, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditEntriesRow
+	for rows.Next() {
+		var i ListAuditEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.Action,
+			&i.Detail,
+			&i.IPAddress,
+			&i.RequestID,
+			&i.UserEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
