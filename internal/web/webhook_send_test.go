@@ -167,6 +167,16 @@ func TestATestEventThatIsNotDelivered(t *testing.T) {
 			want:     "The destination received the test event and did not accept it.",
 			answer:   `<strong class="govuk-tag govuk-tag--red">Status 500</strong>`,
 		},
+		"refused as unauthorised": {
+			delivery: webhook.Delivery{Outcome: webhook.Rejected, Status: 401},
+			want:     "That usually means the signature did not match. If the signing secret has been rotated, your service needs the new one.",
+			answer:   `<strong class="govuk-tag govuk-tag--red">Status 401</strong>`,
+		},
+		"refused as forbidden": {
+			delivery: webhook.Delivery{Outcome: webhook.Rejected, Status: 403},
+			want:     "That usually means the signature did not match.",
+			answer:   `<strong class="govuk-tag govuk-tag--red">Status 403</strong>`,
+		},
 		"a redirect": {
 			delivery: webhook.Delivery{Outcome: webhook.Rejected, Status: 302},
 			want:     "CPMS does not follow redirects",

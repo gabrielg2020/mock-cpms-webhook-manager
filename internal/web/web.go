@@ -161,6 +161,7 @@ func (app *Application) Routes() http.Handler {
 			private.Route("/admin", func(admin chi.Router) {
 				admin.Use(app.requireAdmin)
 				admin.Get("/", app.adminHome)
+				admin.Get("/audit", app.auditLog)
 			})
 		})
 	})

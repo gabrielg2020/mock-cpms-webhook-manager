@@ -12,6 +12,7 @@ type Querier interface {
 	AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) error
 	AddWebhookEvent(ctx context.Context, arg AddWebhookEventParams) error
 	ClearFailedSignIns(ctx context.Context, id int64) error
+	CountAuditEntries(ctx context.Context, action string) (int64, error)
 	CountFailedSignIn(ctx context.Context, id int64) (int64, error)
 	// Returns no row when the team already has a webhook for the environment.
 	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error)
@@ -30,6 +31,9 @@ type Querier interface {
 	// The team is part of the question, so the secret of one team's webhook is never
 	// the answer to a request about another's.
 	GetWebhookSecret(ctx context.Context, arg GetWebhookSecretParams) ([]byte, error)
+	// Newest first. An empty action means every action. The user is joined from the left,
+	// because an entry outlives the account that made it.
+	ListAuditEntries(ctx context.Context, arg ListAuditEntriesParams) ([]ListAuditEntriesRow, error)
 	// Every environment, and whether the team already has a webhook in it.
 	// Team 0 has no webhooks, so for it nothing is taken.
 	ListEnvironmentsForTeam(ctx context.Context, teamID int64) ([]ListEnvironmentsForTeamRow, error)
