@@ -1,0 +1,24 @@
+{{ define "title" }}{{ if .Page.Form.Errors.Any }}Error: {{ end }}Add an environment{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/environments" class="govuk-back-link">Back to environments</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "error-summary" .Page.Form.Errors }}
+
+    <h1 class="govuk-heading-l">Add an environment</h1>
+
+    <form method="post" action="/admin/environments/new" novalidate>
+      {{ template "environment-fields" .Page.Form }}
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Add environment</button>
+        <a class="govuk-link" href="/admin/environments">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

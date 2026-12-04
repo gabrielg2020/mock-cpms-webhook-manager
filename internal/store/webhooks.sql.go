@@ -238,7 +238,8 @@ const listWebhookEventTypes = `-- name: ListWebhookEventTypes :many
 SELECT
   event_types.id,
   event_types.code,
-  event_types.description
+  event_types.description,
+  event_types.version
 FROM
   webhook_events
 JOIN event_types
@@ -258,7 +259,12 @@ func (q *Queries) ListWebhookEventTypes(ctx context.Context, webhookID int64) ([
 	var items []EventType
 	for rows.Next() {
 		var i EventType
-		if err := rows.Scan(&i.ID, &i.Code, &i.Description); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Description,
+			&i.Version,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -289,7 +295,8 @@ JOIN environments
   ON environments.id = webhooks.environment_id
 ORDER BY
   teams.name,
-  environments.sort_order
+  environments.sort_order,
+  environments.name
 `
 
 type ListWebhooksRow struct {
@@ -352,7 +359,8 @@ WHERE
   webhooks.team_id = ?
 ORDER BY
   teams.name,
-  environments.sort_order
+  environments.sort_order,
+  environments.name
 `
 
 type ListWebhooksForTeamRow struct {

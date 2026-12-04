@@ -9,9 +9,62 @@ import (
 	"context"
 )
 
+const createEnvironment = `-- name: CreateEnvironment :one
+INSERT INTO environments (name, is_production, sort_order)
+VALUES (?, ?, ?)
+ON CONFLICT (name) DO NOTHING
+RETURNING id
+`
+
+type CreateEnvironmentParams struct {
+	Name         string
+	IsProduction int64
+	SortOrder    int64
+}
+
+// Returns no row when an environment already has the name.
+func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createEnvironment, arg.Name, arg.IsProduction, arg.SortOrder)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteEnvironment = `-- name: DeleteEnvironment :execrows
+DELETE FROM environments
+WHERE
+  environments.id = ?
+  AND environments.name = ?
+  AND environments.version = ?
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      webhooks
+    WHERE
+      webhooks.environment_id = environments.id
+  )
+`
+
+type DeleteEnvironmentParams struct {
+	ID      int64
+	Name    string
+	Version int64
+}
+
+// Deletes nothing unless the environment is still the one that was checked, and nothing
+// while a webhook is in it.
+func (q *Queries) DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteEnvironment, arg.ID, arg.Name, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getEnvironmentByName = `-- name: GetEnvironmentByName :one
 SELECT
-  id, name, is_production, sort_order
+  id, name, is_production, sort_order, version
 FROM
   environments
 WHERE
@@ -26,8 +79,119 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, name string) (Enviro
 		&i.Name,
 		&i.IsProduction,
 		&i.SortOrder,
+		&i.Version,
 	)
 	return i, err
+}
+
+const getEnvironmentUse = `-- name: GetEnvironmentUse :one
+SELECT
+  environments.id,
+  environments.name,
+  environments.is_production,
+  environments.sort_order,
+  environments.version,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        webhooks
+      WHERE
+        webhooks.environment_id = environments.id
+    ) AS INTEGER
+  ) AS webhooks
+FROM
+  environments
+WHERE
+  environments.id = ?
+`
+
+type GetEnvironmentUseRow struct {
+	ID           int64
+	Name         string
+	IsProduction int64
+	SortOrder    int64
+	Version      int64
+	Webhooks     int64
+}
+
+func (q *Queries) GetEnvironmentUse(ctx context.Context, id int64) (GetEnvironmentUseRow, error) {
+	row := q.db.QueryRowContext(ctx, getEnvironmentUse, id)
+	var i GetEnvironmentUseRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.IsProduction,
+		&i.SortOrder,
+		&i.Version,
+		&i.Webhooks,
+	)
+	return i, err
+}
+
+const listEnvironmentUse = `-- name: ListEnvironmentUse :many
+SELECT
+  environments.id,
+  environments.name,
+  environments.is_production,
+  environments.sort_order,
+  environments.version,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        webhooks
+      WHERE
+        webhooks.environment_id = environments.id
+    ) AS INTEGER
+  ) AS webhooks
+FROM
+  environments
+ORDER BY
+  environments.sort_order,
+  environments.name
+`
+
+type ListEnvironmentUseRow struct {
+	ID           int64
+	Name         string
+	IsProduction int64
+	SortOrder    int64
+	Version      int64
+	Webhooks     int64
+}
+
+// Every environment, and how many webhooks are in it.
+func (q *Queries) ListEnvironmentUse(ctx context.Context) ([]ListEnvironmentUseRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEnvironmentUse)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEnvironmentUseRow
+	for rows.Next() {
+		var i ListEnvironmentUseRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsProduction,
+			&i.SortOrder,
+			&i.Version,
+			&i.Webhooks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEnvironmentsForTeam = `-- name: ListEnvironmentsForTeam :many
@@ -49,7 +213,8 @@ SELECT
 FROM
   environments
 ORDER BY
-  environments.sort_order
+  environments.sort_order,
+  environments.name
 `
 
 type ListEnvironmentsForTeamRow struct {
@@ -87,4 +252,54 @@ func (q *Queries) ListEnvironmentsForTeam(ctx context.Context, teamID int64) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const nextEnvironmentPosition = `-- name: NextEnvironmentPosition :one
+SELECT
+  CAST(COALESCE(MAX(sort_order), 0) + 1 AS INTEGER)
+FROM
+  environments
+`
+
+// One after the last, so a new environment is offered the end of the list.
+func (q *Queries) NextEnvironmentPosition(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextEnvironmentPosition)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const updateEnvironment = `-- name: UpdateEnvironment :execrows
+UPDATE environments
+SET
+  name = ?,
+  is_production = ?,
+  sort_order = ?,
+  version = version + 1
+WHERE
+  id = ?
+  AND version = ?
+`
+
+type UpdateEnvironmentParams struct {
+	Name         string
+	IsProduction int64
+	SortOrder    int64
+	ID           int64
+	Version      int64
+}
+
+// Changes nothing unless the environment is still at the version the form was drawn from.
+func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateEnvironment,
+		arg.Name,
+		arg.IsProduction,
+		arg.SortOrder,
+		arg.ID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

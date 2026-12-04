@@ -1,0 +1,42 @@
+{{ define "title" }}{{ if .Page.Form.Errors.Any }}Error: {{ end }}Add an event type{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/event-types" class="govuk-back-link">Back to event types</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "error-summary" .Page.Form.Errors }}
+
+    <h1 class="govuk-heading-l">Add an event type</h1>
+
+    <form method="post" action="/admin/event-types/new" novalidate>
+      {{ $codeError := .Page.Form.Errors.For "code" }}
+      <div class="govuk-form-group{{ if $codeError }} govuk-form-group--error{{ end }}">
+        <label class="govuk-label govuk-label--m" for="code">Code</label>
+        <div id="code-hint" class="govuk-hint">For example, payment.disputed. Services that receive the event know it by this code, so it cannot be changed later.</div>
+        {{ if $codeError }}
+        <p id="code-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $codeError }}</p>
+        {{ end }}
+        <input class="govuk-input govuk-input--width-20{{ if $codeError }} govuk-input--error{{ end }}" id="code" name="code" type="text" value="{{ .Page.Form.Code }}" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="code-hint{{ if $codeError }} code-error{{ end }}">
+      </div>
+
+      {{ $descriptionError := .Page.Form.Errors.For "description" }}
+      <div class="govuk-form-group{{ if $descriptionError }} govuk-form-group--error{{ end }}">
+        <label class="govuk-label govuk-label--m" for="description">Description</label>
+        <div id="description-hint" class="govuk-hint">Shown beside the code when someone chooses which events to send. For example, A payment was disputed.</div>
+        {{ if $descriptionError }}
+        <p id="description-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $descriptionError }}</p>
+        {{ end }}
+        <input class="govuk-input{{ if $descriptionError }} govuk-input--error{{ end }}" id="description" name="description" type="text" value="{{ .Page.Form.Description }}" autocomplete="off" aria-describedby="description-hint{{ if $descriptionError }} description-error{{ end }}">
+      </div>
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Add event type</button>
+        <a class="govuk-link" href="/admin/event-types">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

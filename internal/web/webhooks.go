@@ -86,7 +86,7 @@ func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
 // When they cannot, it answers the request itself and returns false: the 404 page for a
 // webhook they may not see, the 403 page for one they may see but not do this to.
 func (app *Application) webhookFor(w http.ResponseWriter, r *http.Request, action authz.Action) (store.GetWebhookRow, bool) {
-	id, ok := webhookID(r)
+	id, ok := addressID(r)
 	if !ok {
 		app.notFound(w, r)
 		return store.GetWebhookRow{}, false
@@ -194,9 +194,9 @@ func (app *Application) mayView(ctx context.Context, user currentUser, webhookID
 	return false
 }
 
-// webhookID reads the ID from the address. Only a whole number above zero written the
-// plain way is accepted, so each webhook has one address: not +1, 01 or 1.0.
-func webhookID(r *http.Request) (int64, bool) {
+// addressID reads the ID from the address. Only a whole number above zero written the
+// plain way is accepted, so each thing has one address: not +1, 01 or 1.0.
+func addressID(r *http.Request) (int64, bool) {
 	raw := chi.URLParam(r, "id")
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id < 1 || strconv.FormatInt(id, 10) != raw {

@@ -1,0 +1,51 @@
+{{ define "title" }}{{ if or .Page.Form.Errors.Any .Page.Conflict }}Error: {{ end }}Change the {{ .Page.Environment.Name }} environment{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/environments" class="govuk-back-link">Back to environments</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.Conflict }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>Someone else changed this environment while you had this page open, so your changes were not saved.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#name">Check the details below, which are now up to date, then make your changes again</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ else }}
+    {{ template "error-summary" .Page.Form.Errors }}
+    {{ end }}
+
+    <span class="govuk-caption-l">{{ .Page.Environment.Name }} environment</span>
+    <h1 class="govuk-heading-l">Change environment</h1>
+
+    {{ if .Page.Environment.Webhooks }}
+    <div class="govuk-warning-text">
+      <span class="govuk-warning-text__icon" aria-hidden="true">!</span>
+      <strong class="govuk-warning-text__text">
+        <span class="govuk-visually-hidden">Warning</span>
+        {{ if eq .Page.Environment.Webhooks 1 }}1 webhook is{{ else }}{{ .Page.Environment.Webhooks }} webhooks are{{ end }} in this environment. If you change whether it is production, what members can do with {{ if eq .Page.Environment.Webhooks 1 }}it{{ else }}them{{ end }} changes straight away.
+      </strong>
+    </div>
+    {{ end }}
+
+    <form method="post" action="/admin/environments/{{ .Page.Environment.ID }}/edit" novalidate>
+      <input type="hidden" name="version" value="{{ .Page.Version }}">
+
+      {{ template "environment-fields" .Page.Form }}
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Save changes</button>
+        <a class="govuk-link" href="/admin/environments">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

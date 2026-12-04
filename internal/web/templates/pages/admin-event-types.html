@@ -1,0 +1,54 @@
+{{ define "title" }}Event types{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin" class="govuk-back-link">Back to administration</a>
+{{ end }}
+
+{{ define "content" }}
+{{ if .Page.Notice }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "notification-banner" .Page.Notice }}
+  </div>
+</div>
+{{ end }}
+
+<h1 class="govuk-heading-l">Event types</h1>
+
+<p class="govuk-body">The events a webhook can be sent. An event type can be deleted only when no webhook is subscribed to it.</p>
+
+<a href="/admin/event-types/new" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Add an event type</a>
+
+{{ if .Page.EventTypes }}
+<div class="app-table-scroll" role="region" aria-label="Event types" tabindex="0">
+<table class="govuk-table">
+  <caption class="govuk-table__caption govuk-visually-hidden">Event types</caption>
+  <thead class="govuk-table__head">
+    <tr class="govuk-table__row">
+      <th scope="col" class="govuk-table__header">Code</th>
+      <th scope="col" class="govuk-table__header">Description</th>
+      <th scope="col" class="govuk-table__header govuk-table__header--numeric">Webhooks</th>
+      <th scope="col" class="govuk-table__header"><span class="govuk-visually-hidden">Actions</span></th>
+    </tr>
+  </thead>
+  <tbody class="govuk-table__body">
+    {{ range .Page.EventTypes }}
+    <tr class="govuk-table__row">
+      <th scope="row" class="govuk-table__header">{{ .Code }}</th>
+      <td class="govuk-table__cell">{{ .Description }}</td>
+      <td class="govuk-table__cell govuk-table__cell--numeric">{{ .Webhooks }}</td>
+      <td class="govuk-table__cell">
+        <a class="govuk-link" href="/admin/event-types/{{ .ID }}/edit">Change<span class="govuk-visually-hidden"> the {{ .Code }} event type</span></a>
+        {{ if not .Webhooks }}
+        <a class="govuk-link govuk-!-margin-left-2" href="/admin/event-types/{{ .ID }}/delete">Delete<span class="govuk-visually-hidden"> the {{ .Code }} event type</span></a>
+        {{ end }}
+      </td>
+    </tr>
+    {{ end }}
+  </tbody>
+</table>
+</div>
+{{ else }}
+<p class="govuk-body">There are no event types, so nobody can add a webhook.</p>
+{{ end }}
+{{ end }}
