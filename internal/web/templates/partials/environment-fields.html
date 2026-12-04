@@ -1,0 +1,42 @@
+{{ define "environment-fields" }}
+{{ $nameError := .Errors.For "name" }}
+<div class="govuk-form-group{{ if $nameError }} govuk-form-group--error{{ end }}">
+  <label class="govuk-label govuk-label--m" for="name">Name</label>
+  <div id="name-hint" class="govuk-hint">For example, dev02. Use lowercase letters, numbers and hyphens.</div>
+  {{ if $nameError }}
+  <p id="name-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $nameError }}</p>
+  {{ end }}
+  <input class="govuk-input govuk-input--width-20{{ if $nameError }} govuk-input--error{{ end }}" id="name" name="name" type="text" value="{{ .Name }}" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="name-hint{{ if $nameError }} name-error{{ end }}">
+</div>
+
+{{ $productionError := .Errors.For "production" }}
+<div class="govuk-form-group{{ if $productionError }} govuk-form-group--error{{ end }}">
+  <fieldset class="govuk-fieldset" aria-describedby="production-hint{{ if $productionError }} production-error{{ end }}">
+    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">Is this a production environment?</legend>
+    <div id="production-hint" class="govuk-hint">In a production environment a member can view their team's webhook and send it a test event. Only an administrator can add, change or delete it, or view or rotate its signing secret.</div>
+    {{ if $productionError }}
+    <p id="production-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $productionError }}</p>
+    {{ end }}
+    <div class="govuk-radios govuk-radios--inline" data-module="govuk-radios">
+      <div class="govuk-radios__item">
+        <input class="govuk-radios__input" id="production" name="production" type="radio" value="1"{{ if eq .Production "1" }} checked{{ end }}>
+        <label class="govuk-label govuk-radios__label" for="production">Yes</label>
+      </div>
+      <div class="govuk-radios__item">
+        <input class="govuk-radios__input" id="production-1" name="production" type="radio" value="0"{{ if eq .Production "0" }} checked{{ end }}>
+        <label class="govuk-label govuk-radios__label" for="production-1">No</label>
+      </div>
+    </div>
+  </fieldset>
+</div>
+
+{{ $positionError := .Errors.For "position" }}
+<div class="govuk-form-group{{ if $positionError }} govuk-form-group--error{{ end }}">
+  <label class="govuk-label govuk-label--m" for="position">Position in lists</label>
+  <div id="position-hint" class="govuk-hint">Environments are listed from the lowest number to the highest.</div>
+  {{ if $positionError }}
+  <p id="position-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $positionError }}</p>
+  {{ end }}
+  <input class="govuk-input govuk-input--width-3{{ if $positionError }} govuk-input--error{{ end }}" id="position" name="position" type="text" value="{{ .Position }}" inputmode="numeric" spellcheck="false" autocomplete="off" aria-describedby="position-hint{{ if $positionError }} position-error{{ end }}">
+</div>
+{{ end }}

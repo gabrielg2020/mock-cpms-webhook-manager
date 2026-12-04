@@ -17,6 +17,20 @@ const (
 	auditSecretViewed   = "webhook.secret_viewed"
 	auditSecretRotated  = "webhook.secret_rotated"
 	auditTestEventSent  = "webhook.test_event_sent"
+
+	auditEnvironmentCreated = "environment.created"
+	auditEnvironmentUpdated = "environment.updated"
+	auditEnvironmentDeleted = "environment.deleted"
+	auditEventTypeCreated   = "event_type.created"
+	auditEventTypeUpdated   = "event_type.updated"
+	auditEventTypeDeleted   = "event_type.deleted"
+)
+
+// What an audit entry can be about.
+const (
+	entityWebhook     = "webhook"
+	entityEnvironment = "environment"
+	entityEventType   = "event_type"
 )
 
 // inTransaction runs change with queries that share one transaction. Everything change
@@ -46,18 +60,36 @@ func audited(row store.GetWebhookRow) auditedWebhook {
 	return auditedWebhook{ID: row.ID, Team: row.TeamName, Environment: row.EnvironmentName}
 }
 
-// auditEntry records who did what to which webhook, from where, and the request ID that
-// ties it to the request log. It never holds a secret.
+// auditedEnvironment names an environment in the audit log and says whether it was
+// production, because that decides what members may do with the webhooks in it. Was is
+// how the environment stood before a change.
+type auditedEnvironment struct {
+	Name         string              `json:"environment"`
+	IsProduction bool                `json:"production"`
+	Was          *auditedEnvironment `json:"was,omitempty"`
+}
+
+type auditedEventType struct {
+	Code string `json:"event_type"`
+}
+
 func auditEntry(r *http.Request, user currentUser, action string, webhook auditedWebhook) store.AddAuditEntryParams {
-	// Encoding a struct of two strings cannot fail.
-	detail, _ := json.Marshal(webhook)
+	return auditRecord(r, user, action, entityWebhook, webhook.ID, webhook)
+}
+
+// auditRecord records who did what to which thing, from where, and the request ID that
+// ties it to the request log. The detail names the thing, so the entry can still be read
+// when the thing has gone. It never holds a secret.
+func auditRecord(r *http.Request, user currentUser, action, entity string, entityID int64, detail any) store.AddAuditEntryParams {
+	// Every detail is a struct of strings and booleans, which cannot fail to encode.
+	encoded, _ := json.Marshal(detail)
 
 	entry := store.AddAuditEntryParams{
 		UserID:    sql.NullInt64{Int64: user.ID, Valid: true},
 		Action:    action,
-		Entity:    "webhook",
-		EntityID:  sql.NullInt64{Int64: webhook.ID, Valid: true},
-		Detail:    string(detail),
+		Entity:    entity,
+		EntityID:  sql.NullInt64{Int64: entityID, Valid: true},
+		Detail:    string(encoded),
 		RequestID: sql.NullString{String: requestIDFrom(r.Context()), Valid: true},
 	}
 	if address := clientIPFrom(r.Context()); address.IsValid() {

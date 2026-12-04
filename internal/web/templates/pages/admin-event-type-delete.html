@@ -1,0 +1,40 @@
+{{ define "title" }}{{ if .Page.EventType.Webhooks }}You cannot delete the {{ .Page.EventType.Code }} event type{{ else }}Delete the {{ .Page.EventType.Code }} event type{{ end }}{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/event-types" class="govuk-back-link">Back to event types</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.EventType.Webhooks }}
+    <h1 class="govuk-heading-l">You cannot delete the {{ .Page.EventType.Code }} event type</h1>
+
+    <p class="govuk-body">{{ if eq .Page.EventType.Webhooks 1 }}1 webhook is{{ else }}{{ .Page.EventType.Webhooks }} webhooks are{{ end }} subscribed to this event type. An event type can be deleted only when no webhook is subscribed to it.</p>
+    <p class="govuk-body"><a class="govuk-link" href="/webhooks">View webhooks</a></p>
+    {{ else }}
+    <h1 class="govuk-heading-l">Are you sure you want to delete the {{ .Page.EventType.Code }} event type?</h1>
+
+    <dl class="govuk-summary-list">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Description</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.EventType.Description }}</dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Webhooks</dt>
+        <dd class="govuk-summary-list__value">None</dd>
+      </div>
+    </dl>
+
+    <p class="govuk-body">Nobody will be able to choose {{ .Page.EventType.Code }} for a webhook.</p>
+
+    <form method="post" action="/admin/event-types/{{ .Page.EventType.ID }}/delete" novalidate>
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button" data-prevent-double-click="true">Delete event type</button>
+        <a class="govuk-link" href="/admin/event-types">Cancel</a>
+      </div>
+    </form>
+    {{ end }}
+  </div>
+</div>
+{{ end }}

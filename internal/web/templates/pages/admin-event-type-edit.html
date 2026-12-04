@@ -1,0 +1,51 @@
+{{ define "title" }}{{ if or .Page.Form.Errors.Any .Page.Conflict }}Error: {{ end }}Change the {{ .Page.EventType.Code }} event type{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/event-types" class="govuk-back-link">Back to event types</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.Conflict }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>Someone else changed this event type while you had this page open, so your changes were not saved.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#description">Check the description below, which is now up to date, then make your changes again</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ else }}
+    {{ template "error-summary" .Page.Form.Errors }}
+    {{ end }}
+
+    <span class="govuk-caption-l">{{ .Page.EventType.Code }}</span>
+    <h1 class="govuk-heading-l">Change event type</h1>
+
+    <p class="govuk-body">The code cannot be changed, because services that receive the event know it by that name. To use a different code, add a new event type.</p>
+
+    <form method="post" action="/admin/event-types/{{ .Page.EventType.ID }}/edit" novalidate>
+      <input type="hidden" name="version" value="{{ .Page.Version }}">
+
+      {{ $descriptionError := .Page.Form.Errors.For "description" }}
+      <div class="govuk-form-group{{ if $descriptionError }} govuk-form-group--error{{ end }}">
+        <label class="govuk-label govuk-label--m" for="description">Description</label>
+        <div id="description-hint" class="govuk-hint">Shown beside the code when someone chooses which events to send.</div>
+        {{ if $descriptionError }}
+        <p id="description-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $descriptionError }}</p>
+        {{ end }}
+        <input class="govuk-input{{ if $descriptionError }} govuk-input--error{{ end }}" id="description" name="description" type="text" value="{{ .Page.Form.Description }}" autocomplete="off" aria-describedby="description-hint{{ if $descriptionError }} description-error{{ end }}">
+      </div>
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Save changes</button>
+        <a class="govuk-link" href="/admin/event-types">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

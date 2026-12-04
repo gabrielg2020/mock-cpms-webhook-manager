@@ -15,7 +15,8 @@ JOIN environments
   ON environments.id = webhooks.environment_id
 ORDER BY
   teams.name,
-  environments.sort_order;
+  environments.sort_order,
+  environments.name;
 -- name: ListWebhooksForTeam :many
 SELECT
   webhooks.id,
@@ -35,7 +36,8 @@ WHERE
   webhooks.team_id = ?
 ORDER BY
   teams.name,
-  environments.sort_order;
+  environments.sort_order,
+  environments.name;
 -- name: GetWebhook :one
 SELECT
   webhooks.id,
@@ -83,7 +85,8 @@ WHERE
 SELECT
   event_types.id,
   event_types.code,
-  event_types.description
+  event_types.description,
+  event_types.version
 FROM
   webhook_events
 JOIN event_types

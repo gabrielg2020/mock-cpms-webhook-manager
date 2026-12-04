@@ -25,12 +25,14 @@ type Environment struct {
 	Name         string
 	IsProduction int64
 	SortOrder    int64
+	Version      int64
 }
 
 type EventType struct {
 	ID          int64
 	Code        string
 	Description string
+	Version     int64
 }
 
 type Session struct {

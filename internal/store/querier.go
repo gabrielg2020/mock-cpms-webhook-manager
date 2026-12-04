@@ -14,14 +14,26 @@ type Querier interface {
 	ClearFailedSignIns(ctx context.Context, id int64) error
 	CountAuditEntries(ctx context.Context, action string) (int64, error)
 	CountFailedSignIn(ctx context.Context, id int64) (int64, error)
+	// Returns no row when an environment already has the name.
+	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (int64, error)
+	// Returns no row when an event type already has the code.
+	CreateEventType(ctx context.Context, arg CreateEventTypeParams) (int64, error)
 	// Returns no row when the team already has a webhook for the environment.
 	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error)
+	// Deletes nothing unless the environment is still the one that was checked, and nothing
+	// while a webhook is in it.
+	DeleteEnvironment(ctx context.Context, arg DeleteEnvironmentParams) (int64, error)
+	// Deletes nothing unless the event type is still the one that was checked, and nothing
+	// while a webhook is subscribed to it.
+	DeleteEventType(ctx context.Context, arg DeleteEventTypeParams) (int64, error)
 	DeleteExpiredSessions(ctx context.Context, expiry float64) error
 	DeleteSession(ctx context.Context, token string) error
 	// Deletes nothing unless the webhook is still the one that was checked.
 	DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) (int64, error)
 	DeleteWebhookEvents(ctx context.Context, webhookID int64) error
 	GetEnvironmentByName(ctx context.Context, name string) (Environment, error)
+	GetEnvironmentUse(ctx context.Context, id int64) (GetEnvironmentUseRow, error)
+	GetEventTypeUse(ctx context.Context, id int64) (GetEventTypeUseRow, error)
 	GetSession(ctx context.Context, arg GetSessionParams) ([]byte, error)
 	GetSignedInUser(ctx context.Context, id int64) (GetSignedInUserRow, error)
 	GetTeamByName(ctx context.Context, name string) (Team, error)
@@ -34,15 +46,21 @@ type Querier interface {
 	// Newest first. An empty action means every action. The user is joined from the left,
 	// because an entry outlives the account that made it.
 	ListAuditEntries(ctx context.Context, arg ListAuditEntriesParams) ([]ListAuditEntriesRow, error)
+	// Every environment, and how many webhooks are in it.
+	ListEnvironmentUse(ctx context.Context) ([]ListEnvironmentUseRow, error)
 	// Every environment, and whether the team already has a webhook in it.
 	// Team 0 has no webhooks, so for it nothing is taken.
 	ListEnvironmentsForTeam(ctx context.Context, teamID int64) ([]ListEnvironmentsForTeamRow, error)
+	// Every event type, and how many webhooks are subscribed to it.
+	ListEventTypeUse(ctx context.Context) ([]ListEventTypeUseRow, error)
 	ListEventTypes(ctx context.Context) ([]EventType, error)
 	ListTeams(ctx context.Context) ([]Team, error)
 	ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]EventType, error)
 	ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error)
 	ListWebhooksForTeam(ctx context.Context, teamID int64) ([]ListWebhooksForTeamRow, error)
 	LockUser(ctx context.Context, arg LockUserParams) error
+	// One after the last, so a new environment is offered the end of the list.
+	NextEnvironmentPosition(ctx context.Context) (int64, error)
 	// Replaces nothing unless the webhook is still the one that was checked: the same team
 	// and environment, at the version the confirmation page was drawn from.
 	RotateWebhookSecret(ctx context.Context, arg RotateWebhookSecretParams) (int64, error)
@@ -54,6 +72,11 @@ type Querier interface {
 	SeedUser(ctx context.Context, arg SeedUserParams) error
 	SeedWebhook(ctx context.Context, arg SeedWebhookParams) (int64, error)
 	SeedWebhookEvent(ctx context.Context, arg SeedWebhookEventParams) (int64, error)
+	// Changes nothing unless the environment is still at the version the form was drawn from.
+	UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentParams) (int64, error)
+	// Changes nothing unless the event type is still at the version the form was drawn from.
+	// The code is not changed: services that receive the event know it by that name.
+	UpdateEventTypeDescription(ctx context.Context, arg UpdateEventTypeDescriptionParams) (int64, error)
 	// Changes nothing unless the webhook is still the one that was checked: the same team
 	// and environment, at the version the form was drawn from.
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (int64, error)

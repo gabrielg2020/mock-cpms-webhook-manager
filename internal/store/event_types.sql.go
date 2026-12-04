@@ -9,9 +9,162 @@ import (
 	"context"
 )
 
+const createEventType = `-- name: CreateEventType :one
+INSERT INTO event_types (code, description)
+VALUES (?, ?)
+ON CONFLICT (code) DO NOTHING
+RETURNING id
+`
+
+type CreateEventTypeParams struct {
+	Code        string
+	Description string
+}
+
+// Returns no row when an event type already has the code.
+func (q *Queries) CreateEventType(ctx context.Context, arg CreateEventTypeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createEventType, arg.Code, arg.Description)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteEventType = `-- name: DeleteEventType :execrows
+DELETE FROM event_types
+WHERE
+  event_types.id = ?
+  AND event_types.code = ?
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      webhook_events
+    WHERE
+      webhook_events.event_type_id = event_types.id
+  )
+`
+
+type DeleteEventTypeParams struct {
+	ID   int64
+	Code string
+}
+
+// Deletes nothing unless the event type is still the one that was checked, and nothing
+// while a webhook is subscribed to it.
+func (q *Queries) DeleteEventType(ctx context.Context, arg DeleteEventTypeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteEventType, arg.ID, arg.Code)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getEventTypeUse = `-- name: GetEventTypeUse :one
+SELECT
+  event_types.id,
+  event_types.code,
+  event_types.description,
+  event_types.version,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        webhook_events
+      WHERE
+        webhook_events.event_type_id = event_types.id
+    ) AS INTEGER
+  ) AS webhooks
+FROM
+  event_types
+WHERE
+  event_types.id = ?
+`
+
+type GetEventTypeUseRow struct {
+	ID          int64
+	Code        string
+	Description string
+	Version     int64
+	Webhooks    int64
+}
+
+func (q *Queries) GetEventTypeUse(ctx context.Context, id int64) (GetEventTypeUseRow, error) {
+	row := q.db.QueryRowContext(ctx, getEventTypeUse, id)
+	var i GetEventTypeUseRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Description,
+		&i.Version,
+		&i.Webhooks,
+	)
+	return i, err
+}
+
+const listEventTypeUse = `-- name: ListEventTypeUse :many
+SELECT
+  event_types.id,
+  event_types.code,
+  event_types.description,
+  event_types.version,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        webhook_events
+      WHERE
+        webhook_events.event_type_id = event_types.id
+    ) AS INTEGER
+  ) AS webhooks
+FROM
+  event_types
+ORDER BY
+  event_types.code
+`
+
+type ListEventTypeUseRow struct {
+	ID          int64
+	Code        string
+	Description string
+	Version     int64
+	Webhooks    int64
+}
+
+// Every event type, and how many webhooks are subscribed to it.
+func (q *Queries) ListEventTypeUse(ctx context.Context) ([]ListEventTypeUseRow, error) {
+	rows, err := q.db.QueryContext(ctx, listEventTypeUse)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEventTypeUseRow
+	for rows.Next() {
+		var i ListEventTypeUseRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Description,
+			&i.Version,
+			&i.Webhooks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEventTypes = `-- name: ListEventTypes :many
 SELECT
-  id, code, description
+  id, code, description, version
 FROM
   event_types
 ORDER BY
@@ -27,7 +180,12 @@ func (q *Queries) ListEventTypes(ctx context.Context) ([]EventType, error) {
 	var items []EventType
 	for rows.Next() {
 		var i EventType
-		if err := rows.Scan(&i.ID, &i.Code, &i.Description); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Description,
+			&i.Version,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -39,4 +197,30 @@ func (q *Queries) ListEventTypes(ctx context.Context) ([]EventType, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateEventTypeDescription = `-- name: UpdateEventTypeDescription :execrows
+UPDATE event_types
+SET
+  description = ?,
+  version = version + 1
+WHERE
+  id = ?
+  AND version = ?
+`
+
+type UpdateEventTypeDescriptionParams struct {
+	Description string
+	ID          int64
+	Version     int64
+}
+
+// Changes nothing unless the event type is still at the version the form was drawn from.
+// The code is not changed: services that receive the event know it by that name.
+func (q *Queries) UpdateEventTypeDescription(ctx context.Context, arg UpdateEventTypeDescriptionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateEventTypeDescription, arg.Description, arg.ID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

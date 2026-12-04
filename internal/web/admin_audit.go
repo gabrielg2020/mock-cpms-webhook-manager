@@ -26,6 +26,12 @@ var auditActions = []auditAction{
 	{Code: auditSecretViewed, Label: "Viewed a signing secret"},
 	{Code: auditSecretRotated, Label: "Rotated a signing secret"},
 	{Code: auditTestEventSent, Label: "Sent a test event"},
+	{Code: auditEnvironmentCreated, Label: "Added an environment"},
+	{Code: auditEnvironmentUpdated, Label: "Changed an environment"},
+	{Code: auditEnvironmentDeleted, Label: "Deleted an environment"},
+	{Code: auditEventTypeCreated, Label: "Added an event type"},
+	{Code: auditEventTypeUpdated, Label: "Changed an event type"},
+	{Code: auditEventTypeDeleted, Label: "Deleted an event type"},
 }
 
 type auditOption struct {
@@ -105,7 +111,7 @@ func (app *Application) auditLog(w http.ResponseWriter, r *http.Request) {
 			Timestamp: row.CreatedAt,
 			Who:       row.UserEmail.String,
 			Action:    auditActionLabel(row.Action),
-			Subject:   auditSubject(row.Detail),
+			Subject:   auditSubject(row.Entity, row.Detail),
 			Address:   row.IPAddress.String,
 			RequestID: row.RequestID.String,
 		})
@@ -176,13 +182,50 @@ func auditActionLabel(code string) string {
 	return code
 }
 
-// auditSubject names the webhook an entry is about, from the names stored with the entry.
-func auditSubject(detail string) string {
-	var webhook auditedWebhook
-	if err := json.Unmarshal([]byte(detail), &webhook); err != nil || webhook.Team == "" || webhook.Environment == "" {
+// auditSubject names what an entry is about, from the names stored with the entry. An
+// entry it cannot read has no subject, and is still listed.
+func auditSubject(entity, detail string) string {
+	switch entity {
+	case entityWebhook:
+		var webhook auditedWebhook
+		if err := json.Unmarshal([]byte(detail), &webhook); err != nil || webhook.Team == "" || webhook.Environment == "" {
+			return ""
+		}
+		return webhook.Team + " webhook for " + webhook.Environment
+	case entityEnvironment:
+		var environment auditedEnvironment
+		if err := json.Unmarshal([]byte(detail), &environment); err != nil || environment.Name == "" {
+			return ""
+		}
+		return environmentSubject(environment)
+	case entityEventType:
+		var eventType auditedEventType
+		if err := json.Unmarshal([]byte(detail), &eventType); err != nil {
+			return ""
+		}
+		return eventType.Code
+	default:
 		return ""
 	}
-	return webhook.Team + " webhook for " + webhook.Environment
+}
+
+// environmentSubject names an environment and says what an investigator most needs to
+// know about it: a new name, and whether it is, became or stopped being production.
+func environmentSubject(environment auditedEnvironment) string {
+	subject := environment.Name
+	was := environment.Was
+	if was != nil && was.Name != environment.Name {
+		subject += ", renamed from " + was.Name
+	}
+	switch {
+	case was != nil && !was.IsProduction && environment.IsProduction:
+		subject += ", now production"
+	case was != nil && was.IsProduction && !environment.IsProduction:
+		subject += ", no longer production"
+	case environment.IsProduction:
+		subject += ", production"
+	}
+	return subject
 }
 
 // displayTime turns a stored timestamp into one such as 1 December 2026, 16:04:34 UTC.

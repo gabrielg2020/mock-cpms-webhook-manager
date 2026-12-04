@@ -60,6 +60,7 @@ SELECT
   audit_log.id,
   audit_log.created_at,
   audit_log.action,
+  audit_log.entity,
   audit_log.detail,
   audit_log.ip_address,
   audit_log.request_id,
@@ -86,6 +87,7 @@ type ListAuditEntriesRow struct {
 	ID        int64
 	CreatedAt string
 	Action    string
+	Entity    string
 	Detail    string
 	IPAddress sql.NullString
 	RequestID sql.NullString
@@ -107,6 +109,7 @@ func (q *Queries) ListAuditEntries(ctx context.Context, arg ListAuditEntriesPara
 			&i.ID,
 			&i.CreatedAt,
 			&i.Action,
+			&i.Entity,
 			&i.Detail,
 			&i.IPAddress,
 			&i.RequestID,

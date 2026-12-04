@@ -8,6 +8,7 @@ SELECT
   audit_log.id,
   audit_log.created_at,
   audit_log.action,
+  audit_log.entity,
   audit_log.detail,
   audit_log.ip_address,
   audit_log.request_id,
