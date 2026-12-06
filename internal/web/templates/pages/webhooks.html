@@ -13,9 +13,29 @@
 
 <a href="/webhooks/new" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Add a webhook</a>
 
+{{/* autocomplete is off so that a browser does not put back an earlier choice when it loads the page again. */}}
+<form method="get" action="/webhooks" novalidate hx-get="/webhooks" hx-target="#webhook-list" hx-push-url="true">
+  <div class="govuk-form-group">
+    <label class="govuk-label" for="environment">Environment</label>
+    <select class="govuk-select" id="environment" name="environment" autocomplete="off">
+      <option value="">Every environment</option>
+      {{ range .Page.Environments }}
+      <option value="{{ . }}"{{ if eq . $.Page.Environment }} selected{{ end }}>{{ . }}</option>
+      {{ end }}
+    </select>
+  </div>
+  <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Apply filter</button>
+</form>
+
+{{/*
+  The list by itself is what htmx is sent, to put in place of the one on screen. htmx then
+  moves the focus to the first line of it, so a screen reader says what the list now holds.
+*/}}
+<div id="webhook-list">
+{{ block "webhook-list" . }}
 {{ if .Page.Webhooks }}
 <table class="govuk-table">
-  <caption class="govuk-table__caption govuk-table__caption--m">{{ if .Page.ShowTeam }}All teams{{ else }}{{ .User.TeamName }} team{{ end }}</caption>
+  <caption class="govuk-table__caption govuk-table__caption--m"{{ if .Fragment }} tabindex="-1" autofocus{{ end }}>{{ if .Page.ShowTeam }}All teams{{ else }}{{ .User.TeamName }} team{{ end }}{{ if .Page.Environment }}, {{ .Page.Environment }} only{{ end }}</caption>
   <thead class="govuk-table__head">
     <tr class="govuk-table__row">
       {{ if .Page.ShowTeam }}
@@ -49,6 +69,8 @@
   </tbody>
 </table>
 {{ else }}
-<p class="govuk-body">There are no webhooks to show.</p>
+<p class="govuk-body"{{ if .Fragment }} tabindex="-1" autofocus{{ end }}>There are no webhooks to show.</p>
 {{ end }}
+{{ end }}
+</div>
 {{ end }}

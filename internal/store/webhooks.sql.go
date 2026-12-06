@@ -293,6 +293,9 @@ JOIN teams
   ON teams.id = webhooks.team_id
 JOIN environments
   ON environments.id = webhooks.environment_id
+WHERE
+  CAST(?1 AS TEXT) = ''
+  OR environments.name = CAST(?1 AS TEXT)
 ORDER BY
   teams.name COLLATE NOCASE,
   environments.sort_order,
@@ -309,8 +312,9 @@ type ListWebhooksRow struct {
 	Active          int64
 }
 
-func (q *Queries) ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWebhooks)
+// An empty environment means every environment.
+func (q *Queries) ListWebhooks(ctx context.Context, environment string) ([]ListWebhooksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWebhooks, environment)
 	if err != nil {
 		return nil, err
 	}
@@ -356,12 +360,21 @@ JOIN teams
 JOIN environments
   ON environments.id = webhooks.environment_id
 WHERE
-  webhooks.team_id = ?
+  webhooks.team_id = ?1
+  AND (
+    CAST(?2 AS TEXT) = ''
+    OR environments.name = CAST(?2 AS TEXT)
+  )
 ORDER BY
   teams.name COLLATE NOCASE,
   environments.sort_order,
   environments.name
 `
+
+type ListWebhooksForTeamParams struct {
+	TeamID      int64
+	Environment string
+}
 
 type ListWebhooksForTeamRow struct {
 	ID              int64
@@ -373,8 +386,10 @@ type ListWebhooksForTeamRow struct {
 	Active          int64
 }
 
-func (q *Queries) ListWebhooksForTeam(ctx context.Context, teamID int64) ([]ListWebhooksForTeamRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWebhooksForTeam, teamID)
+// An empty environment means every environment. The team is never optional: the
+// brackets keep the environment from widening the list to other teams.
+func (q *Queries) ListWebhooksForTeam(ctx context.Context, arg ListWebhooksForTeamParams) ([]ListWebhooksForTeamRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWebhooksForTeam, arg.TeamID, arg.Environment)
 	if err != nil {
 		return nil, err
 	}

@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/authz"
+	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/validation"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/webhook"
 )
+
+const tooManyTestEvents = "You have sent too many test events. Wait a minute, then try again."
 
 type webhookTestEventPage struct {
 	Webhook      webhookSummary
@@ -30,12 +34,31 @@ func (app *Application) limitTestEvents(next http.Handler) http.Handler {
 		user, _ := userFrom(r.Context())
 		allowed, retryAfter := app.testEventLimiter.Allow(strconv.FormatInt(user.ID, 10))
 		if !allowed {
-			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())+1))
-			app.problem(w, r, http.StatusTooManyRequests, "Sorry, you have sent too many test events", "Wait a minute, then try again.")
+			app.testEventRefused(w, r, retryAfter)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// testEventRefused answers someone over the limit on the page they sent from: the
+// webhook's page with the problem at the top or, for htmx, the problem alone, to go where
+// the result would have gone. The webhook is loaded as it would be for sending, so being
+// over the limit shows nothing of a webhook the user could not otherwise see.
+func (app *Application) testEventRefused(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
+	row, ok := app.webhookFor(w, r, authz.SendTestEvent)
+	if !ok {
+		return
+	}
+
+	w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())+1))
+	if isHTMX(r) {
+		app.renderFragment(w, r, http.StatusTooManyRequests, "webhook", "test-event-problem", tooManyTestEvents)
+		return
+	}
+	var problems validation.Errors
+	problems.Add("send-test-event", tooManyTestEvents)
+	app.showWebhook(w, r, http.StatusTooManyRequests, row, problems)
 }
 
 func (app *Application) webhookTestEvent(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +105,7 @@ func (app *Application) webhookTestEvent(w http.ResponseWriter, r *http.Request)
 		app.logger.Warn("test event not delivered", attributes...)
 	}
 
-	app.render(w, r, http.StatusOK, "webhook-test-event", webhookTestEventPage{
+	app.renderPageOrFragment(w, r, http.StatusOK, "webhook-test-event", "test-event-result", webhookTestEventPage{
 		Webhook:      summaryOf(row),
 		Delivered:    delivery.Outcome == webhook.Delivered,
 		Explanation:  explainDelivery(delivery),

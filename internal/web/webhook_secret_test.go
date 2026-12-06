@@ -288,7 +288,7 @@ func TestSecretQueryNeedsTheWebhooksOwnTeam(t *testing.T) {
 	db := newTestDatabase(t)
 	queries := store.New(db)
 	memberTeamID := teamID(t, db, memberTeam)
-	rows, err := queries.ListWebhooksForTeam(t.Context(), memberTeamID)
+	rows, err := queries.ListWebhooksForTeam(t.Context(), store.ListWebhooksForTeamParams{TeamID: memberTeamID})
 	if err != nil || len(rows) == 0 {
 		t.Fatalf("list the team's webhooks: %d rows, error %v", len(rows), err)
 	}

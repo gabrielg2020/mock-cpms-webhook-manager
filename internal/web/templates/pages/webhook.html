@@ -1,4 +1,4 @@
-{{ define "title" }}{{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}{{ end }}
+{{ define "title" }}{{ if .Page.Errors.Any }}Error: {{ end }}{{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}{{ end }}
 
 {{ define "before-content" }}
 <a href="/webhooks" class="govuk-back-link">Back to webhooks</a>
@@ -8,6 +8,7 @@
 <div class="govuk-grid-row">
   <div class="govuk-grid-column-two-thirds">
     {{ template "notification-banner" .Page.Notice }}
+    {{ template "error-summary" .Page.Errors }}
 
     <h1 class="govuk-heading-l">{{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}</h1>
 
@@ -77,10 +78,27 @@
     {{ if .Page.MaySendTest }}
     <h2 class="govuk-heading-m">Test this webhook</h2>
     <p class="govuk-body">Send a signed test event to the destination URL, to check that your service receives it and can verify the signature.</p>
-    <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/test" novalidate>
-      <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" data-prevent-double-click="true">Send a test event</button>
+    {{/* With htmx the result goes below the button, and a second press is ignored while the first is still being answered. */}}
+    <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/test" novalidate hx-post="/webhooks/{{ .Page.Webhook.ID }}/test" hx-target="#test-event-result" hx-sync="this:drop">
+      <button type="submit" class="govuk-button govuk-button--secondary" id="send-test-event" data-module="govuk-button" data-prevent-double-click="true">Send a test event</button>
+      <p class="govuk-body htmx-indicator">Sending the test event…</p>
     </form>
+    {{/* A screen reader reads out what is put in here, without the focus leaving the button. */}}
+    <div id="test-event-result" role="status"></div>
     {{ end }}
+  </div>
+</div>
+{{ end }}
+
+{{/*
+  A test event that was refused, for htmx to put where the result would have gone. It has
+  no alert role of its own, because the place it goes into is already read out.
+*/}}
+{{ define "test-event-problem" }}
+<div class="govuk-error-summary">
+  <h3 class="govuk-error-summary__title">There is a problem</h3>
+  <div class="govuk-error-summary__body">
+    <p>{{ .Page }}</p>
   </div>
 </div>
 {{ end }}

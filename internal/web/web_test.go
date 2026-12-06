@@ -128,6 +128,7 @@ func TestStaticFiles(t *testing.T) {
 		{name: "stylesheet", target: app.staticPath + "/app.css", wantStatus: http.StatusOK, wantContentType: "text/css; charset=utf-8", wantCached: true},
 		{name: "script", target: app.staticPath + "/app.js", wantStatus: http.StatusOK, wantContentType: "text/javascript; charset=utf-8", wantCached: true},
 		{name: "GOV.UK Frontend script", target: app.staticPath + "/govuk-frontend.min.js", wantStatus: http.StatusOK, wantContentType: "text/javascript; charset=utf-8", wantCached: true},
+		{name: "htmx script", target: app.staticPath + "/htmx.min.js", wantStatus: http.StatusOK, wantContentType: "text/javascript; charset=utf-8", wantCached: true},
 		{name: "missing file", target: app.staticPath + "/missing.css", wantStatus: http.StatusNotFound},
 		{name: "folder listing", target: app.staticPath + "/", wantStatus: http.StatusNotFound},
 		{name: "another version", target: "/static/000000000000/app.css", wantStatus: http.StatusNotFound},
@@ -158,7 +159,7 @@ func TestPagesLinkToStaticFilesThatExist(t *testing.T) {
 	routes := app.Routes()
 	page := get(t, routes, "/sign-in").Body.String()
 
-	for _, file := range []string{"app.css", "app.js", "js-enabled.js", "favicon.svg"} {
+	for _, file := range []string{"app.css", "app.js", "js-enabled.js", "htmx.min.js", "favicon.svg"} {
 		address := app.staticPath + "/" + file
 		if !strings.Contains(page, address) {
 			t.Errorf("page does not link to %s", address)

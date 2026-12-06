@@ -22,3 +22,14 @@
     min-width: 45em;
   }
 }
+
+// htmx puts htmx-request on a form while its request is waiting for an answer, which is
+// when the line inside it that says so should show. htmx would add rules like these
+// itself, in a style element that the Content Security Policy blocks.
+.htmx-indicator {
+  display: none;
+}
+
+.htmx-request .htmx-indicator {
+  display: block;
+}

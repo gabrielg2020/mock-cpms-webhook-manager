@@ -130,6 +130,40 @@ func (q *Queries) GetEnvironmentUse(ctx context.Context, id int64) (GetEnvironme
 	return i, err
 }
 
+const listEnvironmentNames = `-- name: ListEnvironmentNames :many
+SELECT
+  name
+FROM
+  environments
+ORDER BY
+  sort_order,
+  name
+`
+
+// What the filter on the webhook list offers.
+func (q *Queries) ListEnvironmentNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listEnvironmentNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEnvironmentUse = `-- name: ListEnvironmentUse :many
 SELECT
   environments.id,

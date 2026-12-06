@@ -10,6 +10,7 @@
     <span class="govuk-caption-l">{{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}</span>
     <h1 class="govuk-heading-l">Test event {{ if .Page.Delivered }}delivered{{ else }}not delivered{{ end }}</h1>
 
+    {{ block "test-event-outcome" . }}
     <p class="govuk-body">{{ .Page.Explanation }}</p>
 
     <dl class="govuk-summary-list">
@@ -59,10 +60,17 @@
         <p class="govuk-body">To check the signature, work out the HMAC-SHA256 of the timestamp, a full stop and the body, with the signing secret as the key. It should match what follows "sha256=".</p>
       </div>
     </details>
+    {{ end }}
 
     <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/test" novalidate>
       <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button" data-prevent-double-click="true">Send another test event</button>
     </form>
   </div>
 </div>
+{{ end }}
+
+{{/* The result by itself, for htmx to put below the button on the webhook's page. */}}
+{{ define "test-event-result" }}
+<h3 class="govuk-heading-s">Test event {{ if .Page.Delivered }}delivered{{ else }}not delivered{{ end }}</h3>
+{{ template "test-event-outcome" . }}
 {{ end }}

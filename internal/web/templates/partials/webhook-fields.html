@@ -3,10 +3,14 @@
 <div class="govuk-form-group{{ if $urlError }} govuk-form-group--error{{ end }}">
   <label class="govuk-label govuk-label--m" for="url">Destination URL</label>
   <div id="url-hint" class="govuk-hint">Where CPMS sends the events. It must start with https:// and be reachable from the internet.</div>
-  {{ if $urlError }}
-  <p id="url-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $urlError }}</p>
-  {{ end }}
-  <input class="govuk-input{{ if $urlError }} govuk-input--error{{ end }}" id="url" name="url" type="url" value="{{ .URL }}" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="url-hint{{ if $urlError }} url-error{{ end }}">
+  {{/*
+    With htmx, a URL that has been changed is checked when the field is left, and the
+    answer replaces what is in this box. Only the message is replaced, never the field, so
+    nothing being typed can be lost. A newer check replaces one still waiting for its answer.
+    The box is always here, so that a screen reader reads out a message that arrives later.
+  */}}
+  <div id="url-message" aria-live="polite">{{ template "url-error-message" $urlError }}</div>
+  <input class="govuk-input{{ if $urlError }} govuk-input--error{{ end }}" id="url" name="url" type="url" value="{{ .URL }}" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="url-hint url-message" hx-post="/webhooks/validate-url" hx-trigger="change" hx-target="#url-message" hx-params="url" hx-sync="this:replace">
 </div>
 
 {{ $eventsError := .Errors.For "events" }}
@@ -52,3 +56,12 @@
   </fieldset>
 </div>
 {{ end }}
+
+{{ define "url-error-message" }}
+{{ if . }}
+<p id="url-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ . }}</p>
+{{ end }}
+{{ end }}
+
+{{/* The message by itself is the whole answer to a check of the URL. */}}
+{{ define "url-error" }}{{ template "url-error-message" .Page }}{{ end }}

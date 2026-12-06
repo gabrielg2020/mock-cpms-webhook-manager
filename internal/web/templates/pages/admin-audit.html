@@ -11,10 +11,11 @@
 
     <p class="govuk-body">Who did what, newest first. Entries cannot be changed or deleted.</p>
 
-    <form method="get" action="/admin/audit" novalidate>
+    {{/* autocomplete is off so that a browser does not put back an earlier choice when it loads the page again. */}}
+    <form method="get" action="/admin/audit" novalidate hx-get="/admin/audit" hx-target="#audit-entries" hx-push-url="true">
       <div class="govuk-form-group">
         <label class="govuk-label" for="action">Show</label>
-        <select class="govuk-select" id="action" name="action">
+        <select class="govuk-select" id="action" name="action" autocomplete="off">
           <option value="">Every action</option>
           {{ range .Page.Options }}
           <option value="{{ .Code }}"{{ if .Selected }} selected{{ end }}>{{ .Label }}</option>
@@ -24,8 +25,15 @@
       <button type="submit" class="govuk-button govuk-button--secondary" data-module="govuk-button">Apply filter</button>
     </form>
 
+    {{/*
+      The entries by themselves are what htmx is sent, to put in place of the ones on screen.
+      htmx then moves the focus to the first line of them, so a screen reader says what is
+      now shown and the keyboard carries on from there.
+    */}}
+    <div id="audit-entries">
+    {{ block "audit-entries" . }}
     {{ if .Page.Entries }}
-    <p class="govuk-body">Showing {{ .Page.First }} to {{ .Page.Last }} of {{ .Page.Total }} entries</p>
+    <p class="govuk-body"{{ if .Fragment }} tabindex="-1" autofocus{{ end }}>Showing {{ .Page.First }} to {{ .Page.Last }} of {{ .Page.Total }} entries</p>
 
     <div class="app-table-scroll" role="region" aria-label="Audit log entries" tabindex="0">
     <table class="govuk-table">
@@ -56,7 +64,12 @@
     {{ if or .Page.Previous .Page.Next }}
     <p class="govuk-body">Page {{ .Page.Page }} of {{ .Page.Pages }}</p>
 
-    <nav class="govuk-pagination" aria-label="Pagination">
+    {{/*
+      hx-boost makes htmx follow the links inside, as they are, and put their address in the
+      history. Unlike a link given hx-get, a boosted link is left to the browser when Ctrl or
+      Cmd is held, so it can still be opened in a new tab.
+    */}}
+    <nav class="govuk-pagination" aria-label="Pagination" hx-boost="true" hx-target="#audit-entries">
       {{ if .Page.Previous }}
       <div class="govuk-pagination__prev">
         <a class="govuk-link govuk-pagination__link" href="{{ .Page.Previous }}" rel="prev">
@@ -80,8 +93,10 @@
     </nav>
     {{ end }}
     {{ else }}
-    <p class="govuk-body">{{ if .Page.Filtered }}There are no entries for this action.{{ else }}Nothing has been recorded yet.{{ end }}</p>
+    <p class="govuk-body"{{ if .Fragment }} tabindex="-1" autofocus{{ end }}>{{ if .Page.Filtered }}There are no entries for this action.{{ else }}Nothing has been recorded yet.{{ end }}</p>
     {{ end }}
+    {{ end }}
+    </div>
   </div>
 </div>
 {{ end }}

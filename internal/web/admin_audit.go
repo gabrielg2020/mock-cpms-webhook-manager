@@ -131,7 +131,7 @@ func (app *Application) auditLog(w http.ResponseWriter, r *http.Request) {
 	if page < pages {
 		view.Next = auditLogAddress(page+1, action)
 	}
-	app.render(w, r, http.StatusOK, "admin-audit", view)
+	app.renderPageOrFragment(w, r, http.StatusOK, "admin-audit", "audit-entries", view)
 }
 
 // pageNumber reads the page from the address. No page means the first. Otherwise only one

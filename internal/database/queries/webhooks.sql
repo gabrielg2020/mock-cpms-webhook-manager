@@ -1,23 +1,5 @@
 -- name: ListWebhooks :many
-SELECT
-  webhooks.id,
-  webhooks.team_id,
-  teams.name AS team_name,
-  environments.name AS environment_name,
-  environments.is_production,
-  webhooks.url,
-  webhooks.active
-FROM
-  webhooks
-JOIN teams
-  ON teams.id = webhooks.team_id
-JOIN environments
-  ON environments.id = webhooks.environment_id
-ORDER BY
-  teams.name COLLATE NOCASE,
-  environments.sort_order,
-  environments.name;
--- name: ListWebhooksForTeam :many
+-- An empty environment means every environment.
 SELECT
   webhooks.id,
   webhooks.team_id,
@@ -33,7 +15,35 @@ JOIN teams
 JOIN environments
   ON environments.id = webhooks.environment_id
 WHERE
-  webhooks.team_id = ?
+  CAST(sqlc.arg(environment) AS TEXT) = ''
+  OR environments.name = CAST(sqlc.arg(environment) AS TEXT)
+ORDER BY
+  teams.name COLLATE NOCASE,
+  environments.sort_order,
+  environments.name;
+-- name: ListWebhooksForTeam :many
+-- An empty environment means every environment. The team is never optional: the
+-- brackets keep the environment from widening the list to other teams.
+SELECT
+  webhooks.id,
+  webhooks.team_id,
+  teams.name AS team_name,
+  environments.name AS environment_name,
+  environments.is_production,
+  webhooks.url,
+  webhooks.active
+FROM
+  webhooks
+JOIN teams
+  ON teams.id = webhooks.team_id
+JOIN environments
+  ON environments.id = webhooks.environment_id
+WHERE
+  webhooks.team_id = sqlc.arg(team_id)
+  AND (
+    CAST(sqlc.arg(environment) AS TEXT) = ''
+    OR environments.name = CAST(sqlc.arg(environment) AS TEXT)
+  )
 ORDER BY
   teams.name COLLATE NOCASE,
   environments.sort_order,

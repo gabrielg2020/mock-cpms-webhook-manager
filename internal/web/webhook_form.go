@@ -67,7 +67,7 @@ func filledWebhookForm(row store.GetWebhookRow, eventTypes, subscribed []store.E
 func readWebhookForm(posted url.Values, eventTypes []store.EventType, checkURL func(raw string) string) webhookForm {
 	ticked := posted["events"]
 	form := webhookForm{
-		URL:    strings.TrimSpace(posted.Get("url")),
+		URL:    postedURL(posted),
 		Active: posted.Get("active"),
 		Events: eventChoices(eventTypes, func(eventType store.EventType) bool {
 			return slices.Contains(ticked, strconv.FormatInt(eventType.ID, 10))
@@ -98,6 +98,12 @@ func readWebhookForm(posted url.Values, eventTypes []store.EventType, checkURL f
 // so the version a form carries cannot tell the two apart.
 func drawnFrom(posted url.Values, row store.GetWebhookRow) bool {
 	return posted.Get("team_name") == row.TeamName && posted.Get("environment_name") == row.EnvironmentName
+}
+
+// postedURL is the destination URL as it was typed, less the spaces around it. The forms
+// and the check made when the field is left read it the same way.
+func postedURL(posted url.Values) string {
+	return strings.TrimSpace(posted.Get("url"))
 }
 
 // destinationCheck is the check a posted destination URL has to pass: how it is written,

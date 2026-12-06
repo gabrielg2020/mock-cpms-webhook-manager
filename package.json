@@ -5,10 +5,11 @@
   "scripts": {
     "build": "npm run build:css && npm run build:js",
     "build:css": "sass --pkg-importer=node --style=compressed --no-source-map internal/web/scss/app.scss internal/web/static/app.css",
-    "build:js": "cp node_modules/govuk-frontend/dist/govuk/govuk-frontend.min.js internal/web/static/govuk-frontend.min.js"
+    "build:js": "cp node_modules/govuk-frontend/dist/govuk/govuk-frontend.min.js internal/web/static/govuk-frontend.min.js && cp node_modules/htmx.org/dist/htmx.min.js internal/web/static/htmx.min.js"
   },
   "devDependencies": {
     "govuk-frontend": "6.6.0",
+    "htmx.org": "2.0.11",
     "sass": "1.108.2"
   }
 }

@@ -67,6 +67,8 @@ type Querier interface {
 	// stored with it, which outlives the account. An entry written by the version of the app
 	// before that address was stored has none, and is given its user's while that user exists.
 	ListAuditEntries(ctx context.Context, arg ListAuditEntriesParams) ([]ListAuditEntriesRow, error)
+	// What the filter on the webhook list offers.
+	ListEnvironmentNames(ctx context.Context) ([]string, error)
 	// Every environment, and how many webhooks are in it.
 	ListEnvironmentUse(ctx context.Context) ([]ListEnvironmentUseRow, error)
 	// Every environment, and whether the team already has a webhook in it.
@@ -81,8 +83,11 @@ type Querier interface {
 	// The email column ignores capitals, so the order does too.
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]EventType, error)
-	ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error)
-	ListWebhooksForTeam(ctx context.Context, teamID int64) ([]ListWebhooksForTeamRow, error)
+	// An empty environment means every environment.
+	ListWebhooks(ctx context.Context, environment string) ([]ListWebhooksRow, error)
+	// An empty environment means every environment. The team is never optional: the
+	// brackets keep the environment from widening the list to other teams.
+	ListWebhooksForTeam(ctx context.Context, arg ListWebhooksForTeamParams) ([]ListWebhooksForTeamRow, error)
 	LockUser(ctx context.Context, arg LockUserParams) error
 	// One after the last, so a new environment is offered the end of the list.
 	NextEnvironmentPosition(ctx context.Context) (int64, error)
