@@ -50,7 +50,7 @@ func main() {
 	}
 
 	if cfg.SeedDemoData {
-		passwords := seed.Passwords{Admin: cfg.SeedAdminPassword, Member: cfg.SeedMemberPassword}
+		passwords := seed.Passwords{Admin: cfg.SeedAdminPassword, Member: cfg.SeedMemberPassword, Member2: cfg.SeedMember2Password}
 		receiver := seed.Receiver{URL: cfg.SeedReceiverURL, Secret: cfg.SeedReceiverSecret}
 		if err := seed.DemoData(ctx, db, passwords, receiver, secrets); err != nil {
 			logger.Error("failed to seed demo data", "error", err)

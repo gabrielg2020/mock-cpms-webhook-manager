@@ -18,6 +18,10 @@ const (
 	memberTeam  = "MOT"
 	otherTeam   = "Theory Test"
 
+	// The second member is in the other team, so that signing in as each of the two shows
+	// that a member sees only their own team's webhooks.
+	Member2Email = "member2@example.com"
+
 	// The member may send test events from this webhook and view its signing secret, so
 	// it is the one pointed at the demo receiver.
 	receiverEnvironment = "dev01"
@@ -28,6 +32,8 @@ var teams = []string{memberTeam, otherTeam}
 type Passwords struct {
 	Admin  string
 	Member string
+	// Member2 is optional. When it is empty, the second member is not added.
+	Member2 string
 }
 
 // Receiver is the demo receiver: where it takes deliveries, and the signing secret it has
@@ -167,6 +173,19 @@ func DemoData(ctx context.Context, db *sql.DB, passwords Passwords, receiver Rec
 			Role:         "member",
 			TeamID:       sql.NullInt64{Int64: team.ID, Valid: true},
 		},
+	}
+	if passwords.Member2 != "" {
+		other, err := queries.GetTeamByName(ctx, otherTeam)
+		if err != nil {
+			return fmt.Errorf("find team %s: %w", otherTeam, err)
+		}
+		users = append(users, store.SeedUserParams{
+			Email:        Member2Email,
+			DisplayName:  "Demo Member 2",
+			PasswordHash: auth.HashPassword(passwords.Member2),
+			Role:         "member",
+			TeamID:       sql.NullInt64{Int64: other.ID, Valid: true},
+		})
 	}
 	for _, user := range users {
 		if err := queries.SeedUser(ctx, user); err != nil {

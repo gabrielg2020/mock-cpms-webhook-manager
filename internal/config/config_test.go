@@ -72,6 +72,32 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "reads the second member's password, which may be as short as 12 characters",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_MEMBER2_PASSWORD": "member2-pass",
+			},
+			want: Config{
+				Environment: "development", ListenAddr: ":8080", DatabasePath: "data/app.db",
+				SeedDemoData: true, SeedAdminPassword: "admin-password-1", SeedMemberPassword: "member-password-1",
+				SeedMember2Password: "member2-pass",
+				SecureCookies:       true,
+			},
+		},
+		{
+			name: "rejects a second member's password one character short",
+			env: map[string]string{
+				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
+				"SEED_MEMBER2_PASSWORD": "member2-pas",
+			},
+			wantErr: true,
+		},
+		{
+			name: "ignores the second member's password when seeding is off",
+			env:  map[string]string{"SEED_MEMBER2_PASSWORD": "short"},
+			want: Config{Environment: "development", ListenAddr: ":8080", DatabasePath: "data/app.db", SecureCookies: true},
+		},
+		{
 			name: "reads the demo receiver's address and secret",
 			env: map[string]string{
 				"SEED_DEMO_DATA": "true", "SEED_ADMIN_PASSWORD": "admin-password-1", "SEED_MEMBER_PASSWORD": "member-password-1",
@@ -154,6 +180,7 @@ func TestLoad(t *testing.T) {
 			t.Setenv("SEED_DEMO_DATA", "")
 			t.Setenv("SEED_ADMIN_PASSWORD", "")
 			t.Setenv("SEED_MEMBER_PASSWORD", "")
+			t.Setenv("SEED_MEMBER2_PASSWORD", "")
 			t.Setenv("SEED_RECEIVER_URL", "")
 			t.Setenv("SEED_RECEIVER_SECRET", "")
 			t.Setenv("SECURE_COOKIES", "")
@@ -186,15 +213,21 @@ func TestLoadNeverPutsAPasswordInAnErrorMessage(t *testing.T) {
 	t.Setenv("SEED_DEMO_DATA", "true")
 	t.Setenv("SEED_ADMIN_PASSWORD", "hunter2")
 	t.Setenv("SEED_MEMBER_PASSWORD", "letmein")
+	t.Setenv("SEED_MEMBER2_PASSWORD", "opensesame")
 
 	_, err := Load()
 
 	if err == nil {
 		t.Fatal("expected an error for short passwords, got nil")
 	}
-	for _, password := range []string{"hunter2", "letmein"} {
+	for _, password := range []string{"hunter2", "letmein", "opensesame"} {
 		if strings.Contains(err.Error(), password) {
 			t.Errorf("error message contains the password %q: %v", password, err)
+		}
+	}
+	for _, name := range []string{"SEED_ADMIN_PASSWORD", "SEED_MEMBER_PASSWORD", "SEED_MEMBER2_PASSWORD"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not name %s: %v", name, err)
 		}
 	}
 }
