@@ -31,8 +31,10 @@ const (
 	signInAttemptsPerMinute = 10
 	// Each test event makes this server send a request to an address a user chose.
 	testEventsPerMinute = 5
-	// More than a person filling in the form needs, and few enough that the check is a
-	// slower way to look names up than saving the form, which has no limit.
+	// How many destination URLs a user may have checked in a minute, counting the check
+	// made when the field is left and every time a form that saves one is sent. More than
+	// a person filling in the form needs, and few enough to make looking names up through
+	// this server slow.
 	urlChecksPerMinute = 20
 )
 
@@ -133,6 +135,9 @@ func (app *Application) Routes() http.Handler {
 	router.Use(requestID)
 	router.Use(rememberClientIP)
 	router.Use(securityHeaders)
+	// Every answer starts as one that must not be kept. Only a static file that is found
+	// says otherwise, so an answer added later cannot be left out by mistake.
+	router.Use(noStore)
 	router.Use(app.logRequests)
 	router.Use(app.recoverPanics)
 	router.Use(app.crossOrigin.Handler)
@@ -143,7 +148,7 @@ func (app *Application) Routes() http.Handler {
 
 	// Pages need to know who is signed in. The health check and static files do not,
 	// so they are registered above and skip the session's database read and write.
-	pages := chi.Chain(noStore, app.sessions.LoadAndSave, app.loadUser)
+	pages := chi.Chain(app.sessions.LoadAndSave, app.loadUser)
 	router.NotFound(pages.HandlerFunc(app.notFound).ServeHTTP)
 
 	router.Group(func(public chi.Router) {

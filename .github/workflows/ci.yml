@@ -57,6 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       coverage: ${{ steps.coverage.outputs.total }}
+      security: ${{ steps.security.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +82,34 @@ jobs:
             echo "::error::Coverage ${total}% is below the ${COVERAGE_THRESHOLD}% threshold"
             exit 1
           fi
+
+      - name: Run the security suite on its own and report it
+        id: security
+        run: |
+          status=0
+          go test -count=1 -json -run '^TestSecurity' ./internal/web/ > security-suite.json || status=$?
+          # A line of the output is about a whole test when it names one and the name has no subtest in it.
+          whole='select(.Test != null and (.Test | contains("/") | not))'
+          passed=$(jq -s "[.[] | $whole | select(.Action == \"pass\")] | length" security-suite.json)
+          failed=$(jq -s "[.[] | $whole | select(.Action == \"fail\")] | length" security-suite.json)
+          # A skipped test describes a defence the application does not have yet, so it is shown and not hidden.
+          skipped=$(jq -s "[.[] | $whole | select(.Action == \"skip\")] | length" security-suite.json)
+          {
+            echo "### Security suite: ${passed} passed, ${failed} failed, ${skipped} skipped"
+            echo
+            echo "| Test | Result | Seconds |"
+            echo "|---|---|---|"
+            jq -r "$whole | select(.Action == \"pass\" or .Action == \"fail\" or .Action == \"skip\") | \"| \(.Test) | \(.Action) | \(.Elapsed) |\"" security-suite.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "passed=${passed}" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Upload the security suite's results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-suite
+          path: security-suite.json
 
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -385,6 +414,7 @@ jobs:
           LINT_ISSUES: ${{ needs.lint.outputs.issues }}
           TEST_RESULT: ${{ needs.test.result }}
           COVERAGE: ${{ needs.test.outputs.coverage }}
+          SECURITY_TESTS: ${{ needs.test.outputs.security }}
           VULN_RESULT: ${{ needs.vulncheck.result }}
           WORKFLOW_LINT_RESULT: ${{ needs.workflow-lint.result }}
           CONTAINER_RESULT: ${{ needs.container.result }}
@@ -409,7 +439,7 @@ jobs:
           | Check | Result | Detail |
           |---|---|---|
           | Lint | $(icon "$LINT_RESULT") ${LINT_RESULT} | ${LINT_ISSUES:-unknown} issues (golangci-lint incl. gosec) |
-          | Test | $(icon "$TEST_RESULT") ${TEST_RESULT} | Coverage ${COVERAGE:-unknown}% (threshold ${COVERAGE_THRESHOLD}%) |
+          | Test | $(icon "$TEST_RESULT") ${TEST_RESULT} | Coverage ${COVERAGE:-unknown}% (threshold ${COVERAGE_THRESHOLD}%), security suite ${SECURITY_TESTS:-unknown} tests passed |
           | Vulnerability check | $(icon "$VULN_RESULT") ${VULN_RESULT} | govulncheck |
           | Workflow lint | $(icon "$WORKFLOW_LINT_RESULT") ${WORKFLOW_LINT_RESULT} | actionlint + shellcheck |
           | Container | $(icon "$CONTAINER_RESULT") ${CONTAINER_RESULT} | Build (amd64 + arm64), smoke test, Trivy |

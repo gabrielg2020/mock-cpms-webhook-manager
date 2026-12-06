@@ -216,6 +216,87 @@ func TestURLChecksAreLimitedForEachUser(t *testing.T) {
 	}
 }
 
+// The two forms that save a URL look the same name up as the check does and say the same
+// thing, so all three count against one limit. None of them can be used to get round
+// another.
+func TestTheFormsThatSaveAURLCountAgainstTheLimitOnURLChecks(t *testing.T) {
+	app, resolver := newURLCheckApplication(t)
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+	admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+	webhook := webhookPath(t, app.db, memberTeam, "dev01")
+
+	// A name that leads inside, sent each of the three ways in turn until the limit is used up.
+	adding := newWebhookRequest(t, app.db)
+	adding.Set("url", intranetURL)
+	changing := changeRequest(t, app.db)
+	changing.Set("url", intranetURL)
+	for attempt := 1; attempt <= urlChecksPerMinute; attempt++ {
+		var response *httptest.ResponseRecorder
+		want := http.StatusUnprocessableEntity
+		switch attempt % 3 {
+		case 0:
+			response, want = sendHTMX(t, routes, http.MethodPost, urlCheckPath, checkURL(intranetURL), member), http.StatusOK
+		case 1:
+			response = send(t, routes, http.MethodPost, "/webhooks/new", adding, member)
+		default:
+			response = send(t, routes, http.MethodPost, webhook+"/edit", changing, member)
+		}
+		if response.Code != want || !strings.Contains(response.Body.String(), problemNotPublic) {
+			t.Fatalf("attempt %d: status = %d, want %d with the message for the URL", attempt, response.Code, want)
+		}
+	}
+	if resolver.lookups != urlChecksPerMinute {
+		t.Fatalf("looked names up %d times, want %d", resolver.lookups, urlChecksPerMinute)
+	}
+
+	// One more of each is refused. These two forms have nothing wrong with them, so
+	// each would have been saved.
+	webhooksBefore, entriesBefore := count(t, app.db, "SELECT COUNT(*) FROM webhooks"), count(t, app.db, "SELECT COUNT(*) FROM audit_log")
+	before := readWebhook(t, app.db, webhook)
+	refusals := map[string]struct {
+		response *httptest.ResponseRecorder
+		typed    string
+	}{
+		"adding a webhook":   {send(t, routes, http.MethodPost, "/webhooks/new", newWebhookRequest(t, app.db), member), newWebhookURL},
+		"changing a webhook": {send(t, routes, http.MethodPost, webhook+"/edit", changeRequest(t, app.db), member), changedWebhookURL},
+	}
+	for name, refusal := range refusals {
+		body := refusal.response.Body.String()
+		if refusal.response.Code != http.StatusTooManyRequests || !strings.Contains(body, tooManyURLChecks) {
+			t.Errorf("%s over the limit: status = %d, want 429 with the message saying so", name, refusal.response.Code)
+		}
+		// The count starts again a minute after the first check, which was moments ago.
+		if wait, err := strconv.Atoi(refusal.response.Header().Get("Retry-After")); err != nil || wait < 30 || wait > 61 {
+			t.Errorf("%s over the limit: Retry-After = %q, want most of a minute", name, refusal.response.Header().Get("Retry-After"))
+		}
+		if !strings.Contains(body, `value="`+refusal.typed+`"`) {
+			t.Errorf("%s over the limit: the form does not come back with the URL that was typed", name)
+		}
+	}
+	if refused := sendHTMX(t, routes, http.MethodPost, urlCheckPath, checkURL(intranetURL), member); refused.Code != http.StatusTooManyRequests {
+		t.Errorf("the check over the limit: status = %d, want 429", refused.Code)
+	}
+
+	if resolver.lookups != urlChecksPerMinute {
+		t.Errorf("looked names up %d times, want %d and none for a request that was refused", resolver.lookups, urlChecksPerMinute)
+	}
+	if got := count(t, app.db, "SELECT COUNT(*) FROM webhooks"); got != webhooksBefore {
+		t.Errorf("webhooks has %d rows, want %d: a form over the limit was saved", got, webhooksBefore)
+	}
+	if after := readWebhook(t, app.db, webhook); !sameWebhook(before, after) {
+		t.Errorf("the webhook changed from %+v to %+v: a form over the limit was saved", before, after)
+	}
+	if got := count(t, app.db, "SELECT COUNT(*) FROM audit_log"); got != entriesBefore {
+		t.Errorf("the audit log has %d entries, want %d: nothing was done", got, entriesBefore)
+	}
+
+	// The limit follows the account.
+	if response := sendHTMX(t, routes, http.MethodPost, urlCheckPath, checkURL(intranetURL), admin); response.Code != http.StatusOK {
+		t.Errorf("another account: status = %d, want 200", response.Code)
+	}
+}
+
 func TestAURLCheckNeedsSomeoneSignedIn(t *testing.T) {
 	app, resolver := newURLCheckApplication(t)
 	routes := app.Routes()
