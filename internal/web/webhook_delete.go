@@ -11,6 +11,9 @@ import (
 
 type webhookDeletePage struct {
 	Webhook webhookSummary
+	// Refused says a delete was asked for and not done, because the webhook was not the
+	// one the confirmation page showed. The page is then about the webhook as it is now.
+	Refused bool
 }
 
 // webhookDeleteForm asks for confirmation. Nothing is deleted by following a link.
@@ -23,11 +26,24 @@ func (app *Application) webhookDeleteForm(w http.ResponseWriter, r *http.Request
 }
 
 func (app *Application) webhookDelete(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxWebhookFormBytes)
+	if err := r.ParseForm(); err != nil {
+		app.problem(w, r, http.StatusBadRequest, "Sorry, there is a problem with what you sent", "Go back and try again.")
+		return
+	}
+
 	row, ok := app.webhookFor(w, r, authz.DeleteWebhook)
 	if !ok {
 		return
 	}
 	user, _ := userFrom(r.Context())
+
+	// A form that does not name this webhook came from a page about another one, so the
+	// administrator has not agreed to delete this one. They are asked about it instead.
+	if !drawnFrom(r.PostForm, row) {
+		app.render(w, r, http.StatusConflict, "webhook-delete", webhookDeletePage{Webhook: summaryOf(row), Refused: true})
+		return
+	}
 
 	err := app.inTransaction(r.Context(), func(queries store.Querier) error {
 		// The webhook's events go with it: the database deletes them when the webhook goes.

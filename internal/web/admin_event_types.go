@@ -61,6 +61,10 @@ type eventTypeEditPage struct {
 
 type eventTypeDeletePage struct {
 	EventType eventTypeSummary
+	// Refused says a delete was asked for and not done, because the event type was no
+	// longer as the confirmation page showed it. The page is then about the event type as
+	// it is now.
+	Refused bool
 }
 
 func eventTypeSummaryOf(row store.GetEventTypeUseRow) eventTypeSummary {
@@ -105,15 +109,16 @@ func (app *Application) eventTypeFor(w http.ResponseWriter, r *http.Request) (st
 // eventCodeProblem says what is wrong with a code, or "" when it may be used. A code is
 // two words joined by one full stop, like payment.succeeded.
 func eventCodeProblem(code string) string {
-	switch {
-	case code == "":
+	if code == "" {
 		return "Enter a code"
-	case len(code) > maxEventCodeLength:
-		return "Code must be " + strconv.Itoa(maxEventCodeLength) + " characters or fewer"
 	}
 	subject, event, found := strings.Cut(code, ".")
 	if !found || !isEventWord(subject) || !isEventWord(event) {
 		return "Code must be two words joined by a full stop, like payment.succeeded, using only lowercase letters and underscores"
+	}
+	// Every character left takes one byte, so the length in bytes is the length in characters.
+	if len(code) > maxEventCodeLength {
+		return "Code must be " + strconv.Itoa(maxEventCodeLength) + " characters or fewer"
 	}
 	return ""
 }
@@ -237,6 +242,14 @@ func (app *Application) eventTypeUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 	user, _ := userFrom(r.Context())
 
+	// The form says which event type it was drawn from. The database gives the ID of a
+	// deleted event type to the next one added, and that one starts at version 1 as well,
+	// so the version alone cannot tell that the form was drawn from another event type.
+	if r.PostForm.Get("code_was") != row.Code {
+		app.showEventTypeEditForm(w, r, http.StatusConflict, true)
+		return
+	}
+
 	// A version that is not a number becomes 0, which no event type has, so it is
 	// answered like any other form that is out of date.
 	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)
@@ -286,23 +299,45 @@ func (app *Application) eventTypeUpdate(w http.ResponseWriter, r *http.Request) 
 // eventTypeDeleteForm asks for confirmation, or says why the event type cannot be
 // deleted. Nothing is deleted by following a link.
 func (app *Application) eventTypeDeleteForm(w http.ResponseWriter, r *http.Request) {
-	app.showEventTypeDeleteForm(w, r, http.StatusOK)
+	app.showEventTypeDeleteForm(w, r, false)
 }
 
-func (app *Application) showEventTypeDeleteForm(w http.ResponseWriter, r *http.Request, status int) {
+// showEventTypeDeleteForm draws the page from the event type as it is now. After a refused
+// delete that is why it was refused: a webhook is subscribed to the event type, or it is
+// not the event type the administrator was asked about. If it has gone, the answer is the
+// 404 page.
+func (app *Application) showEventTypeDeleteForm(w http.ResponseWriter, r *http.Request, refused bool) {
 	row, ok := app.eventTypeFor(w, r)
 	if !ok {
 		return
 	}
-	app.render(w, r, status, "admin-event-type-delete", eventTypeDeletePage{EventType: eventTypeSummaryOf(row)})
+	status := http.StatusOK
+	if refused {
+		status = http.StatusConflict
+	}
+	app.render(w, r, status, "admin-event-type-delete", eventTypeDeletePage{EventType: eventTypeSummaryOf(row), Refused: refused})
 }
 
 func (app *Application) eventTypeDelete(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	if err := r.ParseForm(); err != nil {
+		app.problem(w, r, http.StatusBadRequest, "Sorry, there is a problem with what you sent", "Go back and try again.")
+		return
+	}
+
 	row, ok := app.eventTypeFor(w, r)
 	if !ok {
 		return
 	}
 	user, _ := userFrom(r.Context())
+
+	// The confirmation page named an event type by its code. The database gives the ID of
+	// a deleted event type to the next one added, so the event type with this ID may be
+	// another one by now, and not what the administrator agreed to delete.
+	if r.PostForm.Get("code") != row.Code {
+		app.showEventTypeDeleteForm(w, r, true)
+		return
+	}
 
 	err := app.inTransaction(r.Context(), func(queries store.Querier) error {
 		// The statement refuses an event type a webhook is subscribed to, and the
@@ -322,9 +357,7 @@ func (app *Application) eventTypeDelete(w http.ResponseWriter, r *http.Request) 
 		return nil
 	})
 	if errors.Is(err, errEventTypeKept) {
-		// Drawn again from the event type as it is now: the page says why it cannot be
-		// deleted, or is the 404 page if someone else deleted it first.
-		app.showEventTypeDeleteForm(w, r, http.StatusConflict)
+		app.showEventTypeDeleteForm(w, r, true)
 		return
 	}
 	if err != nil {

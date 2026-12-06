@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,15 +62,22 @@ func sameWebhook(before, after storedWebhook) bool {
 		before.events == after.events && bytes.Equal(before.sealed, after.sealed)
 }
 
-// changeRequest is a form that changes everything about a webhook that can be changed.
+// changeRequest is a form that changes everything about the MOT webhook for dev01 that can
+// be changed.
 func changeRequest(t *testing.T, db *sql.DB) url.Values {
 	t.Helper()
-	return url.Values{
-		"version": {"1"},
-		"url":     {changedWebhookURL},
-		"events":  {eventValue(t, db, "refund.succeeded")},
-		"active":  {"0"},
-	}
+	return changeRequestFor(t, db, memberTeam, "dev01")
+}
+
+// changeRequestFor is the same form, drawn from another webhook.
+func changeRequestFor(t *testing.T, db *sql.DB, team, environment string) url.Values {
+	t.Helper()
+	form := webhookNamed(team, environment)
+	form.Set("version", "1")
+	form.Set("url", changedWebhookURL)
+	form.Set("events", eventValue(t, db, "refund.succeeded"))
+	form.Set("active", "0")
+	return form
 }
 
 // postFromAnotherSite sends a form as a browser would from a page on a different site.
@@ -137,6 +145,8 @@ func TestEditPageShowsTheWebhookAsItIs(t *testing.T) {
 		"which webhook":      "MOT webhook for preprod",
 		"where it posts to":  `<form method="post" action="` + path + `/edit"`,
 		"the version":        `<input type="hidden" name="version" value="1">`,
+		"which team's":       `<input type="hidden" name="team_name" value="MOT">`,
+		"which environment":  `<input type="hidden" name="environment_name" value="preprod">`,
 		"the URL":            `name="url" type="url" value="` + memberTeamURLs[1] + `"`,
 		"the first event":    `name="events" type="checkbox" value="` + eventValue(t, db, "payment.succeeded") + `" checked`,
 		"the second event":   `name="events" type="checkbox" value="` + eventValue(t, db, "payment.failed") + `" checked`,
@@ -251,6 +261,9 @@ func TestChangingAWebhookReportsWhatIsWrong(t *testing.T) {
 			if !strings.Contains(body, `<input type="hidden" name="version" value="1">`) {
 				t.Error("the form lost the version it was drawn from")
 			}
+			if !strings.Contains(body, `<input type="hidden" name="team_name" value="MOT">`) || !strings.Contains(body, `<input type="hidden" name="environment_name" value="dev01">`) {
+				t.Error("the form lost which webhook it was drawn from")
+			}
 			if testCase.field != "active" && !strings.Contains(body, `name="active" type="radio" value="0" checked`) {
 				t.Error("the form lost what was chosen")
 			}
@@ -304,6 +317,75 @@ func TestChangingAWebhookSomeoneElseHasChanged(t *testing.T) {
 	}
 }
 
+// The form was drawn from one webhook and arrives at the address of another, or of the same
+// one under another name. Its version matches, because every webhook starts at version 1,
+// so without the names what was typed for one webhook would be saved over another.
+func TestChangingAWebhookThatIsNotTheOneTheFormWasDrawnFrom(t *testing.T) {
+	for name, testCase := range notTheWebhookThePageShowed {
+		t.Run(name, func(t *testing.T) {
+			app, db, logs := newWebhookApplication(t)
+			routes := app.Routes()
+			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+			path := addNewestWebhook(t, db)
+			if testCase.meanwhile != "" {
+				execute(t, db, testCase.meanwhile)
+			}
+			if webhookPath(t, db, testCase.nowTeam, testCase.nowEnvironment) != path {
+				t.Fatalf("the %s webhook for %s is not at the address the form was drawn for", testCase.nowTeam, testCase.nowEnvironment)
+			}
+			before := readWebhook(t, db, path)
+			if before.version != 1 {
+				t.Fatalf("the webhook at the address is at version %d, so the version would stop the change whoever it was for", before.version)
+			}
+			form := changeRequest(t, db)
+			form.Del("team_name")
+			form.Del("environment_name")
+			maps.Copy(form, testCase.named)
+
+			response := send(t, routes, http.MethodPost, path+"/edit", form, admin)
+			body := response.Body.String()
+
+			if response.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409", response.Code)
+			}
+			for what, want := range map[string]string{
+				"that nothing was saved":    "Someone else changed this webhook while you had this page open, so your changes were not saved.",
+				"the webhook that is there": `<span class="govuk-caption-l">` + testCase.nowTeam + ` webhook for ` + testCase.nowEnvironment + `</span>`,
+				"its destination":           `name="url" type="url" value="` + before.url + `"`,
+				"a form that names it":      `<input type="hidden" name="team_name" value="` + testCase.nowTeam + `">`,
+				"and its environment":       `<input type="hidden" name="environment_name" value="` + testCase.nowEnvironment + `">`,
+				"its version":               `<input type="hidden" name="version" value="1">`,
+				"a title that says so":      "<title>Error: Change the " + testCase.nowTeam + " webhook for " + testCase.nowEnvironment,
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the page does not show %s", what)
+				}
+			}
+			if strings.Contains(body, changedWebhookURL) {
+				t.Error("the form kept what was typed for another webhook")
+			}
+
+			// What was typed is not looked at, so a mistake in it is not what the page reports.
+			form.Set("url", "http://example.com/hook")
+			if mistyped := send(t, routes, http.MethodPost, path+"/edit", form, admin); mistyped.Code != http.StatusConflict {
+				t.Errorf("with a URL that would be refused: status = %d, want 409", mistyped.Code)
+			}
+			if !sameWebhook(before, readWebhook(t, db, path)) {
+				t.Error("the webhook at that address was changed")
+			}
+			if count(t, db, "SELECT COUNT(*) FROM audit_log") != 0 || len(logLines(t, logs, "webhook changed")) != 0 {
+				t.Error("a change was recorded")
+			}
+
+			// Having seen which webhook it is, the user can change that one.
+			again := send(t, routes, http.MethodPost, path+"/edit", changeRequestFor(t, db, testCase.nowTeam, testCase.nowEnvironment), admin)
+			if again.Code != http.StatusSeeOther || readWebhook(t, db, path).url != changedWebhookURL {
+				t.Errorf("the second attempt: status = %d, want 303 with the webhook changed", again.Code)
+			}
+		})
+	}
+}
+
 func TestChangingAWebhookWithoutAUsableVersion(t *testing.T) {
 	for name, version := range map[string][]string{"none": nil, "empty": {""}, "letters": {"abc"}, "zero": {"0"}, "a later one": {"2"}} {
 		t.Run(name, func(t *testing.T) {
@@ -335,7 +417,7 @@ func TestAMemberCannotChangeAProductionWebhook(t *testing.T) {
 	before := readWebhook(t, db, path)
 
 	page := send(t, routes, http.MethodGet, path+"/edit", nil, member)
-	change := send(t, routes, http.MethodPost, path+"/edit", changeRequest(t, db), member)
+	change := send(t, routes, http.MethodPost, path+"/edit", changeRequestFor(t, db, memberTeam, "prod"), member)
 
 	for what, response := range map[string]*httptest.ResponseRecorder{"the page": page, "the change": change} {
 		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "You do not have permission to use this page") {
@@ -368,7 +450,7 @@ func TestChangingAWebhookAMemberMayNotSeeIsNotFound(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			var form url.Values
 			if method == http.MethodPost {
-				form = changeRequest(t, db)
+				form = changeRequestFor(t, db, otherTeam, "dev01")
 			}
 
 			response := send(t, routes, method, target, form, member)
@@ -415,8 +497,8 @@ func TestThePolicyStillStopsChangesWhenTheQueriesDoNotFilter(t *testing.T) {
 	theirs := webhookPath(t, db, otherTeam, "dev01")
 	before := readWebhook(t, db, theirs)
 
-	change := send(t, routes, http.MethodPost, theirs+"/edit", changeRequest(t, db), member)
-	remove := send(t, routes, http.MethodPost, theirs+"/delete", url.Values{}, member)
+	change := send(t, routes, http.MethodPost, theirs+"/edit", changeRequestFor(t, db, otherTeam, "dev01"), member)
+	remove := send(t, routes, http.MethodPost, theirs+"/delete", webhookNamed(otherTeam, "dev01"), member)
 
 	if change.Code != http.StatusNotFound || remove.Code != http.StatusNotFound {
 		t.Errorf("change status = %d and delete status = %d, want 404 for both", change.Code, remove.Code)

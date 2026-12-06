@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"database/sql"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,8 +15,15 @@ import (
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/store"
 )
 
+// rotateRequest is what the confirmation page for the MOT webhook for dev01 sends back.
 func rotateRequest(version int) url.Values {
-	return url.Values{"version": {strconv.Itoa(version)}}
+	return rotateRequestFor(memberTeam, "dev01", version)
+}
+
+func rotateRequestFor(team, environment string, version int) url.Values {
+	form := webhookNamed(team, environment)
+	form.Set("version", strconv.Itoa(version))
+	return form
 }
 
 func rotations(t *testing.T, db *sql.DB) int {
@@ -74,6 +82,8 @@ func TestRotatePageAsksToConfirm(t *testing.T) {
 		"what will happen":  "Your service will reject them until it has the new secret",
 		"where it posts to": `<form method="post" action="` + path + `/rotate-secret"`,
 		"the version":       `<input type="hidden" name="version" value="1">`,
+		"which team's":      `<input type="hidden" name="team_name" value="MOT">`,
+		"which environment": `<input type="hidden" name="environment_name" value="dev01">`,
 		"a warning button":  `class="govuk-button govuk-button--warning"`,
 		"a way out":         `<a class="govuk-link" href="` + path + `">Cancel</a>`,
 	} {
@@ -215,7 +225,7 @@ func TestAnAdminRotatesAnotherTeamsProductionSecret(t *testing.T) {
 	if page := send(t, routes, http.MethodGet, path+"/rotate-secret", nil, admin); page.Code != http.StatusOK {
 		t.Fatalf("the page: status = %d, want 200", page.Code)
 	}
-	response := send(t, routes, http.MethodPost, path+"/rotate-secret", rotateRequest(1), admin)
+	response := send(t, routes, http.MethodPost, path+"/rotate-secret", rotateRequestFor(otherTeam, "prod", 1), admin)
 
 	if response.Code != http.StatusSeeOther || storedSecret(t, db, path) == oldSecret {
 		t.Fatalf("status = %d, want 303 with the secret replaced", response.Code)
@@ -262,7 +272,7 @@ func TestAMemberCannotRotateAProductionSecret(t *testing.T) {
 	}
 
 	page := send(t, routes, http.MethodGet, path+"/rotate-secret", nil, member)
-	rotate := send(t, routes, http.MethodPost, path+"/rotate-secret", rotateRequest(before.version), member)
+	rotate := send(t, routes, http.MethodPost, path+"/rotate-secret", rotateRequestFor(memberTeam, "prod", before.version), member)
 
 	for what, response := range map[string]*httptest.ResponseRecorder{"the page": page, "the rotation": rotate} {
 		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "You do not have permission to use this page") {
@@ -295,7 +305,7 @@ func TestRotatingASecretAMemberMayNotSeeIsNotFound(t *testing.T) {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			var form url.Values
 			if method == http.MethodPost {
-				form = rotateRequest(before.version)
+				form = rotateRequestFor(otherTeam, "dev01", before.version)
 			}
 
 			response := send(t, routes, method, target, form, member)
@@ -362,13 +372,75 @@ func TestRotatingWithoutAUsableVersion(t *testing.T) {
 			path := webhookPath(t, db, memberTeam, "dev01")
 			before := readWebhook(t, db, path)
 
-			response := send(t, routes, http.MethodPost, path+"/rotate-secret", url.Values{"version": version}, member)
+			form := rotateRequest(1)
+			form["version"] = version
+
+			response := send(t, routes, http.MethodPost, path+"/rotate-secret", form, member)
 
 			if response.Code != http.StatusConflict {
 				t.Errorf("status = %d, want 409", response.Code)
 			}
 			if !sameWebhook(before, readWebhook(t, db, path)) || rotations(t, db) != 0 {
 				t.Error("the secret was replaced")
+			}
+		})
+	}
+}
+
+// The confirmation page named a webhook by its team and environment. Every webhook starts
+// at version 1, so the version the page carries cannot say that the webhook now at its
+// address is the one it showed. If it is not, no secret is replaced and the page asks again
+// about the webhook that is there now.
+func TestRotatingTheSecretOfAWebhookThatIsNotTheOneThePageNamed(t *testing.T) {
+	for name, testCase := range notTheWebhookThePageShowed {
+		t.Run(name, func(t *testing.T) {
+			app, db, logs := newWebhookApplication(t)
+			routes := app.Routes()
+			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+			path := addNewestWebhook(t, db)
+			if testCase.meanwhile != "" {
+				execute(t, db, testCase.meanwhile)
+			}
+			if webhookPath(t, db, testCase.nowTeam, testCase.nowEnvironment) != path {
+				t.Fatalf("the %s webhook for %s is not at the address the page was opened for", testCase.nowTeam, testCase.nowEnvironment)
+			}
+			before := readWebhook(t, db, path)
+			if before.version != 1 {
+				t.Fatalf("the webhook at the address is at version %d, so the version would stop the rotation whoever it was for", before.version)
+			}
+			form := url.Values{"version": {"1"}}
+			maps.Copy(form, testCase.named)
+
+			response := send(t, routes, http.MethodPost, path+"/rotate-secret", form, admin)
+			body := response.Body.String()
+
+			if response.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409", response.Code)
+			}
+			for what, want := range map[string]string{
+				"that nothing was replaced": "This webhook has changed since you opened this page. Its signing secret was left as it is now.",
+				"the webhook that is there": "Are you sure you want to rotate the signing secret of the " + testCase.nowTeam + " webhook for " + testCase.nowEnvironment + "?</h1>",
+				"its destination":           before.url,
+				"a form that names it":      `<input type="hidden" name="team_name" value="` + testCase.nowTeam + `">`,
+				"and its environment":       `<input type="hidden" name="environment_name" value="` + testCase.nowEnvironment + `">`,
+				"its version":               `<input type="hidden" name="version" value="1">`,
+				"a title that says so":      "<title>Error: Rotate the signing secret of the " + testCase.nowTeam + " webhook for " + testCase.nowEnvironment,
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the page does not show %s", what)
+				}
+			}
+			if !sameWebhook(before, readWebhook(t, db, path)) {
+				t.Error("the secret of the webhook at that address was replaced")
+			}
+			if count(t, db, "SELECT COUNT(*) FROM audit_log") != 0 || len(logLines(t, logs, "signing secret rotated")) != 0 {
+				t.Error("a rotation was recorded")
+			}
+
+			// Having seen which webhook it is, the user can rotate that one's secret.
+			again := send(t, routes, http.MethodPost, path+"/rotate-secret", rotateRequestFor(testCase.nowTeam, testCase.nowEnvironment, 1), admin)
+			if again.Code != http.StatusSeeOther || bytes.Equal(readWebhook(t, db, path).sealed, before.sealed) {
+				t.Errorf("the second attempt: status = %d, want 303 with the secret replaced", again.Code)
 			}
 		})
 	}

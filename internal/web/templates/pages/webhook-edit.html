@@ -30,6 +30,8 @@
 
     <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/edit" novalidate>
       <input type="hidden" name="version" value="{{ .Page.Version }}">
+      <input type="hidden" name="team_name" value="{{ .Page.Webhook.Team }}">
+      <input type="hidden" name="environment_name" value="{{ .Page.Webhook.Environment }}">
 
       {{ template "webhook-fields" .Page.Form }}
 

@@ -56,6 +56,13 @@ func (app *Application) webhookRotate(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _ := userFrom(r.Context())
 
+	// A form that does not name this webhook came from a page about another one, so the
+	// user has not agreed to replace this one's secret. They are asked about it instead.
+	if !drawnFrom(r.PostForm, row) {
+		app.showWebhookRotateForm(w, r, http.StatusConflict, true)
+		return
+	}
+
 	// A version that is not a number becomes 0, which no webhook has, so it is answered
 	// like any other page that is out of date.
 	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)

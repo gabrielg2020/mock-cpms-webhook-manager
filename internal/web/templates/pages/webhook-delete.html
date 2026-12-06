@@ -1,4 +1,4 @@
-{{ define "title" }}Delete the {{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}{{ end }}
+{{ define "title" }}{{ if .Page.Refused }}Error: {{ end }}Delete the {{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}{{ end }}
 
 {{ define "before-content" }}
 <a href="/webhooks/{{ .Page.Webhook.ID }}" class="govuk-back-link">Back to the webhook</a>
@@ -7,9 +7,31 @@
 {{ define "content" }}
 <div class="govuk-grid-row">
   <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.Refused }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>This webhook changed while you had this page open, so nothing was deleted.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#webhook">Check that the webhook below is the one you want to delete</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ end }}
+
     <h1 class="govuk-heading-l">Are you sure you want to delete the {{ .Page.Webhook.Team }} webhook for {{ .Page.Webhook.Environment }}?</h1>
 
-    <dl class="govuk-summary-list">
+    <dl class="govuk-summary-list" id="webhook" tabindex="-1">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Team</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.Webhook.Team }}</dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Environment</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.Webhook.Environment }}</dd>
+      </div>
       <div class="govuk-summary-list__row">
         <dt class="govuk-summary-list__key">Destination URL</dt>
         <dd class="govuk-summary-list__value govuk-!-text-break-word">{{ .Page.Webhook.URL }}</dd>
@@ -31,6 +53,9 @@
     </div>
 
     <form method="post" action="/webhooks/{{ .Page.Webhook.ID }}/delete" novalidate>
+      <input type="hidden" name="team_name" value="{{ .Page.Webhook.Team }}">
+      <input type="hidden" name="environment_name" value="{{ .Page.Webhook.Environment }}">
+
       <div class="govuk-button-group">
         <button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button" data-prevent-double-click="true">Delete webhook</button>
         <a class="govuk-link" href="/webhooks/{{ .Page.Webhook.ID }}">Cancel</a>

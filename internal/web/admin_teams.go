@@ -230,6 +230,14 @@ func (app *Application) teamUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _ := userFrom(r.Context())
 
+	// The form says which team it was drawn from. The database gives the ID of a deleted
+	// team to the next one added, and that one starts at version 1 as well, so the version
+	// alone cannot tell that the form was drawn from another team.
+	if r.PostForm.Get("name_was") != row.Name {
+		app.showTeamEditForm(w, r, http.StatusConflict, true)
+		return
+	}
+
 	// A version that is not a number becomes 0, which no team has, so it is answered
 	// like any other form that is out of date.
 	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)

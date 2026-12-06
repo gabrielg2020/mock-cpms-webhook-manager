@@ -1,4 +1,4 @@
-{{ define "title" }}{{ if .Page.EventType.Webhooks }}You cannot delete the {{ .Page.EventType.Code }} event type{{ else }}Delete the {{ .Page.EventType.Code }} event type{{ end }}{{ end }}
+{{ define "title" }}{{ if .Page.EventType.Webhooks }}You cannot delete the {{ .Page.EventType.Code }} event type{{ else }}{{ if .Page.Refused }}Error: {{ end }}Delete the {{ .Page.EventType.Code }} event type{{ end }}{{ end }}
 
 {{ define "before-content" }}
 <a href="/admin/event-types" class="govuk-back-link">Back to event types</a>
@@ -13,9 +13,27 @@
     <p class="govuk-body">{{ if eq .Page.EventType.Webhooks 1 }}1 webhook is{{ else }}{{ .Page.EventType.Webhooks }} webhooks are{{ end }} subscribed to this event type. An event type can be deleted only when no webhook is subscribed to it.</p>
     <p class="govuk-body"><a class="govuk-link" href="/webhooks">View webhooks</a></p>
     {{ else }}
+    {{ if .Page.Refused }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>This event type changed while you had this page open, so nothing was deleted.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#event-type">Check that the event type below is the one you want to delete</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ end }}
+
     <h1 class="govuk-heading-l">Are you sure you want to delete the {{ .Page.EventType.Code }} event type?</h1>
 
-    <dl class="govuk-summary-list">
+    <dl class="govuk-summary-list" id="event-type" tabindex="-1">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Code</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.EventType.Code }}</dd>
+      </div>
       <div class="govuk-summary-list__row">
         <dt class="govuk-summary-list__key">Description</dt>
         <dd class="govuk-summary-list__value">{{ .Page.EventType.Description }}</dd>
@@ -29,6 +47,8 @@
     <p class="govuk-body">Nobody will be able to choose {{ .Page.EventType.Code }} for a webhook.</p>
 
     <form method="post" action="/admin/event-types/{{ .Page.EventType.ID }}/delete" novalidate>
+      <input type="hidden" name="code" value="{{ .Page.EventType.Code }}">
+
       <div class="govuk-button-group">
         <button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button" data-prevent-double-click="true">Delete event type</button>
         <a class="govuk-link" href="/admin/event-types">Cancel</a>

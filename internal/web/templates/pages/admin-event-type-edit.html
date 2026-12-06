@@ -30,6 +30,7 @@
 
     <form method="post" action="/admin/event-types/{{ .Page.EventType.ID }}/edit" novalidate>
       <input type="hidden" name="version" value="{{ .Page.Version }}">
+      <input type="hidden" name="code_was" value="{{ .Page.EventType.Code }}">
 
       {{ $descriptionError := .Page.Form.Errors.For "description" }}
       <div class="govuk-form-group{{ if $descriptionError }} govuk-form-group--error{{ end }}">

@@ -38,6 +38,7 @@
 
     <form method="post" action="/admin/environments/{{ .Page.Environment.ID }}/edit" novalidate>
       <input type="hidden" name="version" value="{{ .Page.Version }}">
+      <input type="hidden" name="name_was" value="{{ .Page.Environment.Name }}">
 
       {{ template "environment-fields" .Page.Form }}
 
