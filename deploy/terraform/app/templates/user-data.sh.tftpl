@@ -11,7 +11,36 @@ dnf install -y docker
 systemctl enable --now docker
 
 docker network inspect web > /dev/null 2>&1 || docker network create web
-install -d -o 65532 -g 65532 -m 0750 /var/lib/app-data
+
+# The database is kept on a volume of its own, which outlives this server. Terraform attaches
+# it once the server is running, so it can arrive after this script has started. On this
+# kind of server it appears as an NVMe device with a link named after the volume's ID.
+data_device="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${replace(data_volume_id, "-", "")}"
+for _ in $(seq 1 60); do
+  if [ -b "$${data_device}" ]; then
+    break
+  fi
+  sleep 5
+done
+if [ ! -b "$${data_device}" ]; then
+  echo "The data volume ${data_volume_id} was not attached within 5 minutes; nothing was started" >&2
+  exit 1
+fi
+
+# Only a volume with no filesystem is formatted, so one that holds the database never is.
+# mkfs.xfs is a second guard: unless it is forced, it refuses a device that already has one.
+if ! blkid "$${data_device}" > /dev/null; then
+  mkfs.xfs "$${data_device}"
+fi
+
+# The directory under the mount belongs to root. If the volume is ever missing, the app
+# cannot write there, so it fails to start instead of beginning a new database on the root disk.
+install -d -m 0755 /var/lib/app-data
+data_uuid=$(blkid --output value --match-tag UUID "$${data_device}")
+echo "UUID=$${data_uuid} /var/lib/app-data xfs defaults,nofail 0 2" >> /etc/fstab
+mount /var/lib/app-data
+chown 65532:65532 /var/lib/app-data
+chmod 0750 /var/lib/app-data
 
 install -d -m 0755 /etc/caddy
 cat > /etc/caddy/Caddyfile <<'CADDYFILE'
