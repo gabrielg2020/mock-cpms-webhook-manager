@@ -23,3 +23,8 @@ misconfigurations:
     paths:
       - app/network.tf
     statement: Outbound is limited to TCP 443; destinations (AWS APIs, ECR, Docker Hub, package repositories, Let's Encrypt) have changing IPs, and VPC endpoints or an egress proxy would cost more than the server.
+
+  - id: AWS-0027
+    paths:
+      - app/storage.tf
+    statement: The data volume and its snapshots are encrypted at rest with the AWS managed key. The database holds passwords and session tokens only as hashes, and signing secrets encrypted again with a key that is not on the volume; a customer managed key would add cost and key policy management.
