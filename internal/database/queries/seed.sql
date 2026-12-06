@@ -14,7 +14,7 @@ INSERT INTO event_types (code, description) VALUES (?, ?)
 ON CONFLICT (code) DO NOTHING;
 
 -- name: SeedUser :exec
-INSERT INTO users (email, display_name, password_hash, role, team_id) VALUES (?, ?, ?, ?, ?)
+INSERT INTO users (email, display_name, password_hash, role, team_id, session_key) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (email) DO NOTHING;
 
 -- name: SeedWebhook :one

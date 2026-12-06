@@ -18,6 +18,7 @@ type AuditLog struct {
 	IPAddress sql.NullString
 	RequestID sql.NullString
 	CreatedAt string
+	UserEmail sql.NullString
 }
 
 type Environment struct {
@@ -49,15 +50,18 @@ type Team struct {
 }
 
 type User struct {
-	ID           int64
-	Email        string
-	DisplayName  string
-	PasswordHash string
-	Role         string
-	TeamID       sql.NullInt64
-	FailedLogins int64
-	LockedUntil  sql.NullString
-	CreatedAt    string
+	ID                 int64
+	Email              string
+	DisplayName        string
+	PasswordHash       string
+	Role               string
+	TeamID             sql.NullInt64
+	FailedLogins       int64
+	LockedUntil        sql.NullString
+	CreatedAt          string
+	Version            int64
+	MustChangePassword int64
+	SessionKey         string
 }
 
 type Webhook struct {

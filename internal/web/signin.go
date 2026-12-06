@@ -48,7 +48,7 @@ func (app *Application) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := app.authenticator.Authenticate(r.Context(), page.Email, password)
+	account, err := app.authenticator.Authenticate(r.Context(), page.Email, password)
 	var locked *auth.LockedError
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
@@ -82,13 +82,14 @@ func (app *Application) signIn(w http.ResponseWriter, r *http.Request) {
 		app.serverError(w, r, err)
 		return
 	}
-	app.sessions.Put(r.Context(), sessionUserID, userID)
+	app.sessions.Put(r.Context(), sessionUserID, account.ID)
+	app.sessions.Put(r.Context(), sessionUserKey, account.SessionKey)
 
 	if err := app.sessionStore.DeleteExpired(r.Context()); err != nil {
 		app.logger.Error("failed to delete expired sessions", "request_id", requestIDFrom(r.Context()), "error", err)
 	}
 
-	app.logger.Info("signed in", "request_id", requestIDFrom(r.Context()), "user_id", userID)
+	app.logger.Info("signed in", "request_id", requestIDFrom(r.Context()), "user_id", account.ID)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

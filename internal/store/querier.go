@@ -20,6 +20,10 @@ type Querier interface {
 	CreateEventType(ctx context.Context, arg CreateEventTypeParams) (int64, error)
 	// Returns no row when a team already has the name, whatever its capitals.
 	CreateTeam(ctx context.Context, name string) (int64, error)
+	// Returns no row when a user already has the email address, whatever its capitals. An
+	// administrator is given no team, whatever is asked for. The password is one that
+	// somebody else chose, so the user must change it.
+	CreateUser(ctx context.Context, arg CreateUserParams) (int64, error)
 	// Returns no row when the team already has a webhook for the environment.
 	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error)
 	// Deletes nothing unless the environment is still the one that was checked, and nothing
@@ -33,6 +37,9 @@ type Querier interface {
 	// Deletes nothing unless the team is still the one that was checked, and nothing while it
 	// has a member or a webhook.
 	DeleteTeam(ctx context.Context, arg DeleteTeamParams) (int64, error)
+	// Deletes nothing unless the user is still the one that was checked. Nobody deletes the
+	// account they are acting as, and an administrator is not deleted unless another is left.
+	DeleteUser(ctx context.Context, arg DeleteUserParams) (int64, error)
 	// Deletes nothing unless the webhook is still the one that was checked.
 	DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) (int64, error)
 	DeleteWebhookEvents(ctx context.Context, webhookID int64) error
@@ -44,14 +51,16 @@ type Querier interface {
 	// Capitals are ignored, as they are when the database decides whether a name is taken.
 	GetTeamByName(ctx context.Context, name string) (Team, error)
 	GetTeamUse(ctx context.Context, id int64) (GetTeamUseRow, error)
+	GetUserAccount(ctx context.Context, id int64) (GetUserAccountRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetWebhook(ctx context.Context, id int64) (GetWebhookRow, error)
 	GetWebhookForTeam(ctx context.Context, arg GetWebhookForTeamParams) (GetWebhookForTeamRow, error)
 	// The team is part of the question, so the secret of one team's webhook is never
 	// the answer to a request about another's.
 	GetWebhookSecret(ctx context.Context, arg GetWebhookSecretParams) ([]byte, error)
-	// Newest first. An empty action means every action. The user is joined from the left,
-	// because an entry outlives the account that made it.
+	// Newest first. An empty action means every action. Who made an entry is the email address
+	// stored with it, which outlives the account. An entry written by the version of the app
+	// before that address was stored has none, and is given its user's while that user exists.
 	ListAuditEntries(ctx context.Context, arg ListAuditEntriesParams) ([]ListAuditEntriesRow, error)
 	// Every environment, and how many webhooks are in it.
 	ListEnvironmentUse(ctx context.Context) ([]ListEnvironmentUseRow, error)
@@ -64,12 +73,18 @@ type Querier interface {
 	// Every team, how many members it has and how many webhooks.
 	ListTeamUse(ctx context.Context) ([]ListTeamUseRow, error)
 	ListTeams(ctx context.Context) ([]Team, error)
+	// The email column ignores capitals, so the order does too.
+	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]EventType, error)
 	ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error)
 	ListWebhooksForTeam(ctx context.Context, teamID int64) ([]ListWebhooksForTeamRow, error)
 	LockUser(ctx context.Context, arg LockUserParams) error
 	// One after the last, so a new environment is offered the end of the list.
 	NextEnvironmentPosition(ctx context.Context) (int64, error)
+	// Replaces nothing unless the user is still the one that was checked, and never the
+	// password of the account doing it. The new key ends every session the user has. A lock
+	// left by wrong passwords is lifted, because the password they were guesses at has gone.
+	ResetUserPassword(ctx context.Context, arg ResetUserPasswordParams) (int64, error)
 	// Replaces nothing unless the webhook is still the one that was checked: the same team
 	// and environment, at the version the confirmation page was drawn from.
 	RotateWebhookSecret(ctx context.Context, arg RotateWebhookSecretParams) (int64, error)
@@ -89,6 +104,12 @@ type Querier interface {
 	UpdateEventTypeDescription(ctx context.Context, arg UpdateEventTypeDescriptionParams) (int64, error)
 	// Changes nothing unless the team is still at the version the form was drawn from.
 	UpdateTeam(ctx context.Context, arg UpdateTeamParams) (int64, error)
+	// Changes nothing unless the user is still the one the form was drawn for, at the version
+	// it was drawn from. The email address is part of that, because a user who is given a
+	// deleted user's ID starts at version 1 as well. Nobody changes the role of the account
+	// they are acting as, and an administrator is not made a member unless another
+	// administrator is left. An administrator is given no team, whatever is asked for.
+	UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error)
 	// Changes nothing unless the webhook is still the one that was checked: the same team
 	// and environment, at the version the form was drawn from.
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (int64, error)

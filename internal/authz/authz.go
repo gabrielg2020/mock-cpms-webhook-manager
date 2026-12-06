@@ -66,3 +66,33 @@ func VisibleTeam(subject Subject) (teamID int64, everyTeam bool) {
 		return 0, false
 	}
 }
+
+// UserAction is something an administrator may do to another user and not to themselves.
+type UserAction int
+
+const (
+	ChangeUserRole UserAction = iota
+	ResetUserPassword
+	DeleteUser
+)
+
+type UserTarget struct {
+	UserID int64
+}
+
+// AllowedOnUser says whether the subject may do the action to the target user. Only an
+// admin manages users, and none of these may be done to the account the admin is signed
+// in to: a role is given by somebody else, a password is reset for somebody else (your
+// own is changed on a page that asks for the current one), and nobody deletes themselves.
+func AllowedOnUser(subject Subject, action UserAction, target UserTarget) bool {
+	if subject.Role != RoleAdmin {
+		return false
+	}
+
+	switch action {
+	case ChangeUserRole, ResetUserPassword, DeleteUser:
+		return subject.UserID != target.UserID
+	default:
+		return false
+	}
+}

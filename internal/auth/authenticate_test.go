@@ -92,13 +92,13 @@ func TestAuthenticate(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			authenticator, _ := newTestAuthenticator(testCase.users)
 
-			id, err := authenticator.Authenticate(t.Context(), "someone@example.com", testCase.password)
+			account, err := authenticator.Authenticate(t.Context(), "someone@example.com", testCase.password)
 
 			if !errors.Is(err, testCase.wantErr) {
 				t.Errorf("error = %v, want %v", err, testCase.wantErr)
 			}
-			if id != testCase.wantID {
-				t.Errorf("user ID = %d, want %d", id, testCase.wantID)
+			if account.ID != testCase.wantID {
+				t.Errorf("user ID = %d, want %d", account.ID, testCase.wantID)
 			}
 			if inUse := len(authenticator.slots); inUse != 0 {
 				t.Errorf("slots still in use afterwards = %d, want 0", inUse)
@@ -190,9 +190,9 @@ func TestAuthenticateLocksAfterFiveWrongPasswords(t *testing.T) {
 	}
 
 	advance(time.Second)
-	id, err := authenticator.Authenticate(t.Context(), "someone@example.com", "correct password")
-	if err != nil || id != 7 {
-		t.Errorf("correct password when the lock ends: user ID = %d, error = %v, want 7 and no error", id, err)
+	account, err := authenticator.Authenticate(t.Context(), "someone@example.com", "correct password")
+	if err != nil || account.ID != 7 {
+		t.Errorf("correct password when the lock ends: user ID = %d, error = %v, want 7 and no error", account.ID, err)
 	}
 	if users.user.LockedUntil.Valid || users.user.FailedLogins != 0 {
 		t.Errorf("after signing in: lock = %v and failures = %d, want both cleared", users.user.LockedUntil, users.user.FailedLogins)
@@ -259,9 +259,82 @@ func TestAuthenticateRefusesWhenTheLockCannotBeRead(t *testing.T) {
 	users.user.LockedUntil = sql.NullString{String: "some time next week", Valid: true}
 	authenticator, _ := newTestAuthenticator(users)
 
-	id, err := authenticator.Authenticate(t.Context(), "someone@example.com", "correct password")
+	account, err := authenticator.Authenticate(t.Context(), "someone@example.com", "correct password")
 
-	if err == nil || id != 0 {
-		t.Errorf("user ID = %d and error = %v, want a refusal: the lock could not be read", id, err)
+	if err == nil || account.ID != 0 {
+		t.Errorf("user ID = %d and error = %v, want a refusal: the lock could not be read", account.ID, err)
+	}
+}
+
+// The key comes from the row the password was checked against, and from nowhere when the
+// attempt fails.
+func TestAuthenticateReturnsTheKeyTheUserHadWhenThePasswordWasChecked(t *testing.T) {
+	users := knownUser()
+	users.user.SessionKey = "the-key-at-sign-in"
+	authenticator, _ := newTestAuthenticator(users)
+
+	account, err := authenticator.Authenticate(t.Context(), "someone@example.com", "correct password")
+	if err != nil || account != (Account{ID: 7, SessionKey: "the-key-at-sign-in"}) {
+		t.Errorf("account = %+v and error = %v, want user 7 with their key", account, err)
+	}
+
+	refused, err := authenticator.Authenticate(t.Context(), "someone@example.com", "wrong password")
+	if err == nil || refused != (Account{}) {
+		t.Errorf("account = %+v and error = %v, want nothing for a wrong password", refused, err)
+	}
+}
+
+func TestHashMakesAHashThePasswordVerifiesAgainst(t *testing.T) {
+	authenticator, _ := newTestAuthenticator(unknownUser())
+
+	hash, err := authenticator.Hash(t.Context(), "coffee train fish")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+
+	if matches, err := VerifyPassword("coffee train fish", hash); err != nil || !matches {
+		t.Errorf("the password does not verify against its hash (error %v)", err)
+	}
+	if matches, _ := VerifyPassword("coffee train fist", hash); matches {
+		t.Error("another password verifies against the hash")
+	}
+	if inUse := len(authenticator.slots); inUse != 0 {
+		t.Errorf("slots still in use afterwards = %d, want 0", inUse)
+	}
+}
+
+// Making a hash takes the same memory as checking one, so it is held to the same limit.
+func TestHashWaitsForTheSameSlotsAsACheck(t *testing.T) {
+	authenticator, _ := newTestAuthenticator(unknownUser())
+	authenticator.maxWait = 10 * time.Millisecond
+	for range cap(authenticator.slots) {
+		authenticator.slots <- struct{}{}
+	}
+
+	if hash, err := authenticator.Hash(t.Context(), "coffee train fish"); !errors.Is(err, ErrBusy) || hash != "" {
+		t.Errorf("hash = %q and error = %v, want no hash and %v", hash, err, ErrBusy)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if hash, err := authenticator.Hash(ctx, "coffee train fish"); !errors.Is(err, context.Canceled) || hash != "" {
+		t.Errorf("hash = %q and error = %v, want no hash and %v", hash, err, context.Canceled)
+	}
+	if inUse := len(authenticator.slots); inUse != cap(authenticator.slots) {
+		t.Errorf("slots in use = %d, want the %d that were taken: a refused hash must not free one", inUse, cap(authenticator.slots))
+	}
+}
+
+func TestNewSessionKeyIsDifferentEveryTime(t *testing.T) {
+	seen := map[string]bool{}
+	for range 100 {
+		key := NewSessionKey()
+		if len(key) != 26 {
+			t.Fatalf("key %q has %d characters, want 26", key, len(key))
+		}
+		if seen[key] {
+			t.Fatalf("the key %q was given twice", key)
+		}
+		seen[key] = true
 	}
 }

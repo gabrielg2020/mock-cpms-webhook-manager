@@ -303,6 +303,8 @@ func TestAuditLogRefusesAnActionItDoesNotKnow(t *testing.T) {
 	}
 }
 
+// The entry here is one written before entries held an email address, which is what
+// addAuditEntries writes. With its account gone there is nothing left to say who made it.
 func TestAuditLogKeepsAnEntryWhoseAccountHasGone(t *testing.T) {
 	app, db, _ := newWebhookApplication(t)
 	routes := app.Routes()
@@ -319,6 +321,54 @@ func TestAuditLogKeepsAnEntryWhoseAccountHasGone(t *testing.T) {
 	}
 	if strings.Contains(body, seed.MemberEmail) {
 		t.Error("the page names an account that no longer exists")
+	}
+}
+
+// Who made an entry is the email address stored with it. An entry written before
+// addresses were stored has none, and is given its user's for as long as that user exists.
+func TestAuditLogSaysWhoMadeAnEntryFromTheAddressStoredWithIt(t *testing.T) {
+	app, db, _ := newWebhookApplication(t)
+	routes := app.Routes()
+	admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+	addAuditEntries(t, db, 1, "webhook.secret_viewed")
+	const insert = `
+		INSERT INTO audit_log (user_id, user_email, action, entity, entity_id, detail, request_id)
+		VALUES ((SELECT id FROM users WHERE email = ?), ?, 'webhook.updated', 'webhook', 1, '{"team":"MOT","environment":"dev01"}', ?)`
+	for _, entry := range [][]any{
+		// The ID of a deleted user is given to the next one added. The address stored
+		// with an entry is whose it was, whoever has the ID now.
+		{seed.MemberEmail, "left.since@example.com", "request-reused"},
+		{"nobody@example.com", "deleted.since@example.com", "request-deleted"},
+	} {
+		if _, err := db.ExecContext(t.Context(), insert, entry...); err != nil {
+			t.Fatalf("add an audit entry: %v", err)
+		}
+	}
+
+	body := send(t, routes, http.MethodGet, auditPath, nil, admin).Body.String()
+
+	rows := strings.Split(body, `<tr class="govuk-table__row">`)
+	for request, who := range map[string]string{
+		"request-001":     seed.MemberEmail,
+		"request-reused":  "left.since@example.com",
+		"request-deleted": "deleted.since@example.com",
+	} {
+		found := false
+		for _, row := range rows {
+			if !strings.Contains(row, ">"+request+"</code>") {
+				continue
+			}
+			found = true
+			if !strings.Contains(row, `<td class="govuk-table__cell">`+who+`</td>`) {
+				t.Errorf("the entry %s does not say %s made it", request, who)
+			}
+		}
+		if !found {
+			t.Errorf("the entry %s is not listed", request)
+		}
+	}
+	if strings.Contains(body, "An account that has been deleted") {
+		t.Error("an entry that holds an email address does not show it")
 	}
 }
 

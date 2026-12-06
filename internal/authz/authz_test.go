@@ -121,3 +121,55 @@ func TestVisibleTeam(t *testing.T) {
 		})
 	}
 }
+
+var userActions = map[string]UserAction{
+	"change the role of":    ChangeUserRole,
+	"reset the password of": ResetUserPassword,
+	"delete":                DeleteUser,
+}
+
+// An admin may do each of these to anyone but themselves. Nobody else may do any of them
+// to anyone.
+func TestAllowedOnUser(t *testing.T) {
+	const (
+		adminID  int64 = 1
+		otherID  int64 = 2
+		memberID int64 = 3
+	)
+	testCases := []struct {
+		who     string
+		subject Subject
+		target  int64
+		want    bool
+	}{
+		{who: "an admin to another user", subject: Subject{UserID: adminID, Role: RoleAdmin}, target: otherID, want: true},
+		{who: "an admin in a team to another user", subject: Subject{UserID: adminID, Role: RoleAdmin, TeamID: ownTeam}, target: otherID, want: true},
+		{who: "an admin to themselves", subject: Subject{UserID: adminID, Role: RoleAdmin}, target: adminID, want: false},
+		{who: "a member to another user", subject: Subject{UserID: memberID, Role: RoleMember, TeamID: ownTeam}, target: otherID, want: false},
+		{who: "a member to themselves", subject: Subject{UserID: memberID, Role: RoleMember, TeamID: ownTeam}, target: memberID, want: false},
+		{who: "an unknown role to another user", subject: Subject{UserID: 4, Role: "auditor"}, target: otherID, want: false},
+		{who: "no role to another user", subject: Subject{UserID: 5}, target: otherID, want: false},
+		{who: "nobody to another user", subject: Subject{}, target: otherID, want: false},
+	}
+
+	checked := 0
+	for name, action := range userActions {
+		for _, testCase := range testCases {
+			checked++
+			if got := AllowedOnUser(testCase.subject, action, UserTarget{UserID: testCase.target}); got != testCase.want {
+				t.Errorf("%s, %s: allowed = %t, want %t", testCase.who, name, got, testCase.want)
+			}
+		}
+	}
+	if checked != 24 {
+		t.Errorf("combinations checked = %d, want 24", checked)
+	}
+}
+
+func TestAnAdminMayNotDoAUserActionThatIsNotListed(t *testing.T) {
+	admin := Subject{UserID: 1, Role: RoleAdmin}
+
+	if AllowedOnUser(admin, UserAction(99), UserTarget{UserID: 2}) {
+		t.Error("an admin may do an action to a user that the policy does not list")
+	}
+}

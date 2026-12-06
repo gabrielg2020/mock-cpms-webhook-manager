@@ -196,6 +196,203 @@ func TestDemoDataAfterASeededTeamIsRenamed(t *testing.T) {
 	}
 }
 
+// Each user is given a key of their own when they are added, and keeps it afterwards: a
+// new key would sign them out, and the seed runs at every start.
+func TestDemoDataGivesEachUserAKeyOnce(t *testing.T) {
+	db := openMigratedDatabase(t)
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	keys := func() string {
+		t.Helper()
+		var joined string
+		if err := db.QueryRowContext(t.Context(), "SELECT group_concat(session_key, ' ') FROM (SELECT session_key FROM users ORDER BY id)").Scan(&joined); err != nil {
+			t.Fatalf("read the keys: %v", err)
+		}
+		return joined
+	}
+	first := keys()
+
+	if got := countRows(t, db, "SELECT count(DISTINCT session_key) FROM users WHERE length(session_key) = 26"); got != 2 {
+		t.Errorf("%d users have a key of their own of 26 characters, want 2", got)
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM users WHERE must_change_password = 0 AND version = 1"); got != 2 {
+		t.Errorf("%d users start at version 1 with no need to change their password, want 2", got)
+	}
+
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+	if keys() != first {
+		t.Error("the second seed gave a user who was already there a new key, which signs them out")
+	}
+}
+
+// An administrator can change, move, demote and delete the users the seed made. The seed
+// runs again at every start, so it must not fail on what it then finds, or the app would
+// not start. It adds back a seeded user who is missing, and leaves one who is there as
+// the administrator left them.
+func TestDemoDataAfterAnAdministratorChangesTheSeededUsers(t *testing.T) {
+	const (
+		anotherAdmin = `INSERT INTO users (email, display_name, password_hash, role, session_key) VALUES ('second.admin@example.com', 'Second Admin', 'hash', 'admin', 'second-key');`
+		inTeam       = ` FROM users JOIN teams ON teams.id = users.team_id WHERE users.email = 'member@example.com' AND teams.name = `
+	)
+	testCases := map[string]struct {
+		// meanwhile is what an administrator did through the pages after the first seed.
+		meanwhile string
+		want      map[string]int
+	}{
+		"the member is deleted": {
+			meanwhile: `DELETE FROM users WHERE email = 'member@example.com'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users": 2,
+				"SELECT count(*)" + inTeam + "'MOT' AND users.role = 'member' AND users.display_name = 'Demo Member' AND users.must_change_password = 0 AND length(users.session_key) = 26": 1,
+			},
+		},
+		"the member is moved to another team": {
+			meanwhile: `UPDATE users SET team_id = (SELECT id FROM teams WHERE name = 'Theory Test'), version = version + 1 WHERE email = 'member@example.com'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users":                                       2,
+				"SELECT count(*)" + inTeam + "'Theory Test' AND users.version = 2": 1,
+			},
+		},
+		"the member is made an administrator": {
+			meanwhile: `UPDATE users SET role = 'admin', team_id = NULL, version = version + 1 WHERE email = 'member@example.com'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users": 2,
+				"SELECT count(*) FROM users WHERE email = 'member@example.com' AND role = 'admin' AND team_id IS NULL": 1,
+			},
+		},
+		"the member is renamed, locked and given a temporary password": {
+			meanwhile: `UPDATE users SET display_name = 'Somebody Else', password_hash = 'another-hash', must_change_password = 1, session_key = 'another-key',
+			            failed_logins = 2, locked_until = '2999-01-01T00:00:00Z', version = version + 1 WHERE email = 'member@example.com'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users": 2,
+				`SELECT count(*) FROM users WHERE email = 'member@example.com' AND display_name = 'Somebody Else' AND password_hash = 'another-hash'
+				 AND must_change_password = 1 AND session_key = 'another-key' AND failed_logins = 2 AND locked_until = '2999-01-01T00:00:00Z'`: 1,
+			},
+		},
+		"the administrator is made a member, after another was added": {
+			meanwhile: anotherAdmin + `UPDATE users SET role = 'member', team_id = (SELECT id FROM teams WHERE name = 'Theory Test'), version = version + 1 WHERE email = 'admin@example.com'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users":                                                                         3,
+				"SELECT count(*) FROM users WHERE role = 'admin'":                                                    1,
+				"SELECT count(*) FROM users WHERE email = 'admin@example.com' AND role = 'member'":                   1,
+				"SELECT count(*) FROM users WHERE email = 'second.admin@example.com' AND session_key = 'second-key'": 1,
+			},
+		},
+		"the administrator is deleted, after another was added": {
+			meanwhile: anotherAdmin + `DELETE FROM users WHERE email = 'admin@example.com'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users":                      3,
+				"SELECT count(*) FROM users WHERE role = 'admin'": 2,
+				"SELECT count(*) FROM users WHERE email = 'admin@example.com' AND role = 'admin' AND team_id IS NULL AND must_change_password = 0 AND length(session_key) = 26": 1,
+			},
+		},
+		"both are deleted, after another administrator was added": {
+			meanwhile: anotherAdmin + `DELETE FROM users WHERE email IN ('admin@example.com', 'member@example.com')`,
+			want: map[string]int{
+				"SELECT count(*) FROM users":         3,
+				"SELECT count(*)" + inTeam + "'MOT'": 1,
+			},
+		},
+		"the member is moved, and then their old team and its webhooks are deleted": {
+			meanwhile: `UPDATE users SET team_id = (SELECT id FROM teams WHERE name = 'Theory Test') WHERE email = 'member@example.com';
+			            DELETE FROM webhooks WHERE team_id = (SELECT id FROM teams WHERE name = 'MOT');
+			            DELETE FROM teams WHERE name = 'MOT'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users":                 2,
+				"SELECT count(*)" + inTeam + "'Theory Test'": 1,
+				"SELECT count(*) FROM teams":                 2,
+				"SELECT count(*) FROM webhooks":              5,
+			},
+		},
+		"the member is deleted, and then their team and its webhooks": {
+			meanwhile: `DELETE FROM users WHERE email = 'member@example.com';
+			            DELETE FROM webhooks WHERE team_id = (SELECT id FROM teams WHERE name = 'MOT');
+			            DELETE FROM teams WHERE name = 'MOT'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users":         2,
+				"SELECT count(*)" + inTeam + "'MOT'": 1,
+				"SELECT count(*) FROM teams":         2,
+				"SELECT count(*) FROM webhooks":      5,
+			},
+		},
+		"the member is deleted, and their team renamed": {
+			meanwhile: `DELETE FROM users WHERE email = 'member@example.com';
+			            UPDATE teams SET name = 'Vehicle Testing', version = version + 1 WHERE name = 'MOT'`,
+			want: map[string]int{
+				"SELECT count(*) FROM users": 2,
+				// The seed makes its team again under the old name, and the member in it.
+				"SELECT count(*)" + inTeam + "'MOT'": 1,
+				"SELECT count(*) FROM teams":         3,
+			},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			db := openMigratedDatabase(t)
+			if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+				t.Fatalf("first seed: %v", err)
+			}
+			if _, err := db.ExecContext(t.Context(), testCase.meanwhile); err != nil {
+				t.Fatalf("change the users: %v", err)
+			}
+
+			if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+				t.Fatalf("second seed: %v", err)
+			}
+
+			for query, want := range testCase.want {
+				if got := countRows(t, db, query); got != want {
+					t.Errorf("%s = %d, want %d", query, got, want)
+				}
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM pragma_foreign_key_check"); got != 0 {
+				t.Errorf("%d rows point at something that is not there", got)
+			}
+		})
+	}
+}
+
+// A seeded user who was deleted comes back as the seed first made them: with the
+// configured password, and nothing left of the account that was deleted.
+func TestDemoDataAddsBackASeededUserWithTheConfiguredPassword(t *testing.T) {
+	db := openMigratedDatabase(t)
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	queries := store.New(db)
+	before, err := queries.GetUserByEmail(t.Context(), MemberEmail)
+	if err != nil {
+		t.Fatalf("find the member: %v", err)
+	}
+	if _, err := db.ExecContext(t.Context(), "DELETE FROM users WHERE email = ?", MemberEmail); err != nil {
+		t.Fatalf("delete the member: %v", err)
+	}
+
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+
+	after, err := queries.GetUserByEmail(t.Context(), MemberEmail)
+	if err != nil {
+		t.Fatalf("find the member again: %v", err)
+	}
+	if matches, err := auth.VerifyPassword(testPasswords.Member, after.PasswordHash); err != nil || !matches {
+		t.Errorf("the member's password is not the configured one (error %v)", err)
+	}
+	// The database gives the deleted user's ID to the new one, so a session left over
+	// from the old one names the new one. The key is what tells them apart.
+	if after.ID != before.ID {
+		t.Fatalf("the new member has ID %d, want the deleted member's %d: this test is about an ID that is used again", after.ID, before.ID)
+	}
+	if after.SessionKey == before.SessionKey || after.SessionKey == "" {
+		t.Error("the new member has the deleted member's key, or none, so a session of the deleted member would be theirs")
+	}
+}
+
 func TestDemoDataAddsNothingWhenItFails(t *testing.T) {
 	db := openMigratedDatabase(t)
 	if _, err := db.ExecContext(t.Context(), "DROP TABLE webhook_events; DROP TABLE webhooks; DROP TABLE audit_log; DROP TABLE users"); err != nil {
