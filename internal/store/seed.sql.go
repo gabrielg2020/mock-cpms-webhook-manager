@@ -10,6 +10,25 @@ import (
 	"database/sql"
 )
 
+const restoreSeededUser = `-- name: RestoreSeededUser :exec
+UPDATE users
+SET password_hash = ?, session_key = ?, must_change_password = 0
+WHERE email = ?
+`
+
+type RestoreSeededUserParams struct {
+	PasswordHash string
+	SessionKey   string
+	Email        string
+}
+
+// Puts a demo account back on the configured password, with no need to change it. The
+// new key signs out whoever was using the account with another password.
+func (q *Queries) RestoreSeededUser(ctx context.Context, arg RestoreSeededUserParams) error {
+	_, err := q.db.ExecContext(ctx, restoreSeededUser, arg.PasswordHash, arg.SessionKey, arg.Email)
+	return err
+}
+
 const seedEnvironment = `-- name: SeedEnvironment :exec
 INSERT INTO environments (name, is_production, sort_order) VALUES (?, ?, ?)
 ON CONFLICT (name) DO NOTHING
@@ -54,7 +73,7 @@ func (q *Queries) SeedTeam(ctx context.Context, name string) error {
 	return err
 }
 
-const seedUser = `-- name: SeedUser :exec
+const seedUser = `-- name: SeedUser :execrows
 INSERT INTO users (email, display_name, password_hash, role, team_id, session_key) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (email) DO NOTHING
 `
@@ -68,8 +87,8 @@ type SeedUserParams struct {
 	SessionKey   string
 }
 
-func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) error {
-	_, err := q.db.ExecContext(ctx, seedUser,
+func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, seedUser,
 		arg.Email,
 		arg.DisplayName,
 		arg.PasswordHash,
@@ -77,7 +96,10 @@ func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) error {
 		arg.TeamID,
 		arg.SessionKey,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const seedWebhook = `-- name: SeedWebhook :one

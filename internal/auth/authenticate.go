@@ -131,6 +131,18 @@ func (a *Authenticator) Hash(ctx context.Context, password string) (string, erro
 	return HashPassword(password), nil
 }
 
+// Verify reports whether a password is the one a stored hash was made from. It is for
+// asking a user who is already signed in for their password again, and waits for one of
+// the same slots as a sign-in. It counts nothing and locks nothing: Authenticate is what
+// a sign-in goes through.
+func (a *Authenticator) Verify(ctx context.Context, password, hash string) (bool, error) {
+	if err := a.waitForSlot(ctx); err != nil {
+		return false, err
+	}
+	defer func() { <-a.slots }()
+	return VerifyPassword(password, hash)
+}
+
 // recordFailure counts a wrong password and locks the accoutn at the limit.
 // It returns the error the attempt should end with.
 func (a *Authenticator) recordFailure(ctx context.Context, userID int64) error {

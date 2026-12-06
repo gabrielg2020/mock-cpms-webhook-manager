@@ -52,6 +52,8 @@ type currentUser struct {
 	DisplayName string
 	TeamName    string
 	Subject     authz.Subject
+	// MustChangePassword says the user's password is one somebody else chose for them.
+	MustChangePassword bool
 }
 
 func (user currentUser) IsAdmin() bool {
@@ -104,6 +106,7 @@ func (app *Application) loadUser(next http.Handler) http.Handler {
 			TeamName:    row.TeamName.String,
 			Subject:     authz.Subject{UserID: row.ID, Role: authz.Role(row.Role), TeamID: row.TeamID.Int64},
 		}
+		user.MustChangePassword = row.MustChangePassword == 1
 
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
 	})

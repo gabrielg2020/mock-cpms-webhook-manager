@@ -163,10 +163,11 @@ func TestASessionIsNotPassedOnToWhoeverIsGivenItsUsersID(t *testing.T) {
 					}
 				}
 
-				// The new user's own session is theirs, so the account does work.
+				// The new user's own session is theirs, so the account does work. The
+				// password page is one that every user can open, whoever chose their password.
 				own := signIn(t, routes, email, password)
-				if home := send(t, routes, http.MethodGet, "/", nil, own); home.Code != http.StatusOK || !strings.Contains(home.Body.String(), "Signed in as "+name) {
-					t.Errorf("the new user's own session: status = %d, want 200 as %s", home.Code, name)
+				if page := send(t, routes, http.MethodGet, passwordPath, nil, own); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Signed in as "+name) {
+					t.Errorf("the new user's own session: status = %d, want 200 as %s", page.Code, name)
 				}
 			})
 		}
@@ -301,6 +302,7 @@ func TestTheSeedStillRunsAfterWhatAnAdministratorDoesToItsUsers(t *testing.T) {
 	another.Set("role", "admin")
 	do("adding another administrator", admin, usersPath+"/new", another)
 	second := signIn(t, routes, secondAdminEmail, temporaryPassword)
+	second = choosePassword(t, routes, second, temporaryPassword, chosenPassword)
 
 	do("moving the member to another team", admin, memberPath()+"/edit", userChange(t, db, seed.MemberEmail, 1))
 	do("resetting the member's password", admin, memberPath()+"/reset-password", passwordReset(seed.MemberEmail, temporaryPassword))

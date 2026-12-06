@@ -13,9 +13,16 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO event_types (code, description) VALUES (?, ?)
 ON CONFLICT (code) DO NOTHING;
 
--- name: SeedUser :exec
+-- name: SeedUser :execrows
 INSERT INTO users (email, display_name, password_hash, role, team_id, session_key) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (email) DO NOTHING;
+
+-- name: RestoreSeededUser :exec
+-- Puts a demo account back on the configured password, with no need to change it. The
+-- new key signs out whoever was using the account with another password.
+UPDATE users
+SET password_hash = ?, session_key = ?, must_change_password = 0
+WHERE email = ?;
 
 -- name: SeedWebhook :one
 INSERT INTO webhooks (team_id, environment_id, url, secret_ciphertext, secret_last4, active) VALUES (?, ?, ?, ?, ?, ?)

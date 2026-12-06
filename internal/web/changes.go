@@ -33,6 +33,8 @@ const (
 	auditUserUpdated       = "user.updated"
 	auditUserDeleted       = "user.deleted"
 	auditUserPasswordReset = "user.password_reset"
+
+	auditUserPasswordChanged = "user.password_changed"
 )
 
 // What an audit entry can be about.

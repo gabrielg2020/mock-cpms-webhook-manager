@@ -129,23 +129,151 @@ func TestDemoDataLeavesExistingRowsAlone(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE users SET display_name = 'Renamed' WHERE email = ?", AdminEmail); err != nil {
 		t.Fatalf("rename admin: %v", err)
 	}
+	queries := store.New(db)
+	before, err := queries.GetUserByEmail(t.Context(), AdminEmail)
+	if err != nil {
+		t.Fatalf("find admin: %v", err)
+	}
 
-	if err := DemoData(t.Context(), db, Passwords{Admin: "a-different-admin-password", Member: "a-different-member-password"}, Receiver{}, newTestSecrets(t, 1)); err != nil {
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
 
 	if got := countRows(t, db, "SELECT count(*) FROM users"); got != 2 {
 		t.Errorf("users has %d rows after seeding twice, want 2", got)
 	}
-	admin, err := store.New(db).GetUserByEmail(t.Context(), AdminEmail)
+	admin, err := queries.GetUserByEmail(t.Context(), AdminEmail)
 	if err != nil {
 		t.Fatalf("find admin: %v", err)
 	}
 	if admin.DisplayName != "Renamed" {
 		t.Errorf("display name = %q, want the second seed to leave it as Renamed", admin.DisplayName)
 	}
-	if matches, _ := auth.VerifyPassword(testPasswords.Admin, admin.PasswordHash); !matches {
-		t.Error("the second seed changed an existing account's password")
+	// An account that is on the configured password is not written to at all: a new
+	// hash of the same password would be harmless, but a new key would sign it out.
+	if admin != before {
+		t.Error("the second seed changed an account that was already on the configured password")
+	}
+}
+
+// The demo accounts are shared, and anyone signed in to one can change its password. The
+// seed puts the configured one back at every start, so a restart is what lets everyone
+// else in again. An account's name, role, team and lock are left as they were found.
+func TestDemoDataPutsADemoAccountBackOnTheConfiguredPassword(t *testing.T) {
+	testCases := map[string]struct {
+		// meanwhile is what was done to the member's account after the first seed.
+		meanwhile string
+		// configured is what the second seed is given, when it is not what the first was.
+		configured *Passwords
+	}{
+		"its user chose another password": {
+			meanwhile: `UPDATE users SET password_hash = '` + auth.HashPassword("a password somebody chose") + `', session_key = 'the-key-of-whoever-changed-it' WHERE email = 'member@example.com'`,
+		},
+		"an administrator gave it a temporary password": {
+			meanwhile: `UPDATE users SET password_hash = '` + auth.HashPassword("a temporary password") + `', session_key = 'the-key-of-whoever-changed-it', must_change_password = 1 WHERE email = 'member@example.com'`,
+		},
+		// Whoever signed in next would be made to choose a password of their own.
+		"an administrator reset it to the configured password": {
+			meanwhile: `UPDATE users SET session_key = 'the-key-of-whoever-changed-it', must_change_password = 1 WHERE email = 'member@example.com'`,
+		},
+		"its password is not a hash at all": {
+			meanwhile: `UPDATE users SET password_hash = 'not a hash', session_key = 'the-key-of-whoever-changed-it' WHERE email = 'member@example.com'`,
+		},
+		"the configured password was changed": {
+			meanwhile:  `UPDATE users SET session_key = 'the-key-of-whoever-changed-it' WHERE email = 'member@example.com'`,
+			configured: &Passwords{Admin: testPasswords.Admin, Member: "a-different-member-password"},
+		},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			db := openMigratedDatabase(t)
+			if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+				t.Fatalf("first seed: %v", err)
+			}
+			const others = `
+				UPDATE users SET display_name = 'Somebody Else', failed_logins = 2, locked_until = '2999-01-01T00:00:00Z', version = 5 WHERE email = 'member@example.com';
+				INSERT INTO users (email, display_name, password_hash, role, session_key, must_change_password)
+				VALUES ('second.admin@example.com', 'Second Admin', 'their-own-hash', 'admin', 'their-own-key', 1)`
+			if _, err := db.ExecContext(t.Context(), testCase.meanwhile+";"+others); err != nil {
+				t.Fatalf("change the accounts: %v", err)
+			}
+			queries := store.New(db)
+			adminBefore, err := queries.GetUserByEmail(t.Context(), AdminEmail)
+			if err != nil {
+				t.Fatalf("find admin: %v", err)
+			}
+			configured := testPasswords
+			if testCase.configured != nil {
+				configured = *testCase.configured
+			}
+
+			if err := DemoData(t.Context(), db, configured, Receiver{}, newTestSecrets(t, 1)); err != nil {
+				t.Fatalf("second seed: %v", err)
+			}
+
+			member, err := queries.GetUserByEmail(t.Context(), MemberEmail)
+			if err != nil {
+				t.Fatalf("find member: %v", err)
+			}
+			if matches, err := auth.VerifyPassword(configured.Member, member.PasswordHash); err != nil || !matches {
+				t.Errorf("the member's password is not the configured one (error %v)", err)
+			}
+			if member.MustChangePassword != 0 {
+				t.Error("the member still has to change the password, so the next person to sign in would replace it")
+			}
+			if member.SessionKey == "the-key-of-whoever-changed-it" || len(member.SessionKey) != 26 {
+				t.Error("the member was not given a new key, so whoever changed the password is still signed in")
+			}
+			if member.DisplayName != "Somebody Else" || member.FailedLogins != 2 || member.LockedUntil.String != "2999-01-01T00:00:00Z" || member.Version != 5 || member.Role != "member" {
+				t.Errorf("the member is now %+v, want the name, lock and version left as they were", member)
+			}
+
+			// Nobody else is touched: not the demo account that needed nothing, and not
+			// a user the seed did not make, whatever state they are in.
+			if admin, err := queries.GetUserByEmail(t.Context(), AdminEmail); err != nil || admin != adminBefore {
+				t.Errorf("the administrator's account was changed (error %v)", err)
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM users WHERE email = 'second.admin@example.com' AND password_hash = 'their-own-hash' AND session_key = 'their-own-key' AND must_change_password = 1"); got != 1 {
+				t.Error("a user the seed did not make was changed")
+			}
+		})
+	}
+}
+
+// Every account the seed makes is one it puts back, and one it leaves alone when there
+// is nothing to put back. This reads the accounts from a fresh seed, so an account added
+// to the seed later is held to both without being listed here.
+func TestDemoDataPutsBackEveryAccountItMakes(t *testing.T) {
+	db := openMigratedDatabase(t)
+	if err := DemoData(t.Context(), db, passwordsWithSecondMember, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	seeded := countRows(t, db, "SELECT count(*) FROM users")
+	if _, err := db.ExecContext(t.Context(), "UPDATE users SET password_hash = 'not a hash', session_key = 'changed', must_change_password = 1"); err != nil {
+		t.Fatalf("change every account: %v", err)
+	}
+
+	if err := DemoData(t.Context(), db, passwordsWithSecondMember, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM users WHERE password_hash LIKE '$argon2id$%' AND length(session_key) = 26 AND must_change_password = 0"); got != seeded {
+		t.Errorf("%d of the %d accounts the seed makes were put back", got, seeded)
+	}
+
+	var keys string
+	if err := db.QueryRowContext(t.Context(), "SELECT group_concat(password_hash || session_key, ' ') FROM (SELECT * FROM users ORDER BY id)").Scan(&keys); err != nil {
+		t.Fatalf("read the accounts: %v", err)
+	}
+	if err := DemoData(t.Context(), db, passwordsWithSecondMember, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("third seed: %v", err)
+	}
+	var after string
+	if err := db.QueryRowContext(t.Context(), "SELECT group_concat(password_hash || session_key, ' ') FROM (SELECT * FROM users ORDER BY id)").Scan(&after); err != nil {
+		t.Fatalf("read the accounts again: %v", err)
+	}
+	if after != keys {
+		t.Error("a seed with nothing to put back changed a password or a key, which signs that account out at every start")
 	}
 }
 
@@ -230,8 +358,8 @@ func TestDemoDataGivesEachUserAKeyOnce(t *testing.T) {
 
 // An administrator can change, move, demote and delete the users the seed made. The seed
 // runs again at every start, so it must not fail on what it then finds, or the app would
-// not start. It adds back a seeded user who is missing, and leaves one who is there as
-// the administrator left them.
+// not start. It adds back a seeded user who is missing. One who is there is left as the
+// administrator left them, apart from their password, which is put back.
 func TestDemoDataAfterAnAdministratorChangesTheSeededUsers(t *testing.T) {
 	const (
 		anotherAdmin = `INSERT INTO users (email, display_name, password_hash, role, session_key) VALUES ('second.admin@example.com', 'Second Admin', 'hash', 'admin', 'second-key');`
@@ -268,8 +396,10 @@ func TestDemoDataAfterAnAdministratorChangesTheSeededUsers(t *testing.T) {
 			            failed_logins = 2, locked_until = '2999-01-01T00:00:00Z', version = version + 1 WHERE email = 'member@example.com'`,
 			want: map[string]int{
 				"SELECT count(*) FROM users": 2,
-				`SELECT count(*) FROM users WHERE email = 'member@example.com' AND display_name = 'Somebody Else' AND password_hash = 'another-hash'
-				 AND must_change_password = 1 AND session_key = 'another-key' AND failed_logins = 2 AND locked_until = '2999-01-01T00:00:00Z'`: 1,
+				`SELECT count(*) FROM users WHERE email = 'member@example.com' AND display_name = 'Somebody Else' AND version = 2
+				 AND failed_logins = 2 AND locked_until = '2999-01-01T00:00:00Z'`: 1,
+				`SELECT count(*) FROM users WHERE email = 'member@example.com' AND password_hash LIKE '$argon2id$%'
+				 AND must_change_password = 0 AND length(session_key) = 26`: 1,
 			},
 		},
 		"the administrator is made a member, after another was added": {
@@ -405,6 +535,34 @@ func TestDemoDataAddsNothingWhenItFails(t *testing.T) {
 
 	if got := countRows(t, db, "SELECT count(*) FROM teams"); got != 0 {
 		t.Errorf("teams has %d rows after a failed seed, want 0 because the transaction is rolled back", got)
+	}
+}
+
+// A demo account that cannot be put back is a failed seed like any other: it says so,
+// and nothing else it did is kept.
+func TestDemoDataFailsWhenADemoAccountCannotBePutBack(t *testing.T) {
+	db := openMigratedDatabase(t)
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("first seed: %v", err)
+	}
+	const meanwhile = `
+		UPDATE users SET password_hash = 'not a hash' WHERE email = 'member@example.com';
+		DELETE FROM users WHERE email = 'admin@example.com';
+		CREATE TRIGGER refuse BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`
+	if _, err := db.ExecContext(t.Context(), meanwhile); err != nil {
+		t.Fatalf("change the accounts: %v", err)
+	}
+
+	err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1))
+
+	if err == nil || !strings.Contains(err.Error(), "restore user member@example.com") {
+		t.Fatalf("error = %v, want one that says the member could not be put back", err)
+	}
+	if strings.Contains(err.Error(), testPasswords.Member) {
+		t.Error("the error holds the configured password")
+	}
+	if got := countRows(t, db, "SELECT count(*) FROM users WHERE email = 'admin@example.com'"); got != 0 {
+		t.Error("the administrator the failed seed added was kept, although the transaction is rolled back")
 	}
 }
 

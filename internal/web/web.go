@@ -74,6 +74,8 @@ type Application struct {
 	testEventLimiter *ratelimit.Limiter
 	// hasher is the authenticator, as the pages that set a password use it.
 	hasher passwordHasher
+	// passwordChangeLimiter counts per user, as testEventLimiter does.
+	passwordChangeLimiter *ratelimit.Limiter
 }
 
 func New(options Options) (*Application, error) {
@@ -114,6 +116,7 @@ func New(options Options) (*Application, error) {
 		testEventLimiter: ratelimit.New(testEventsPerMinute, time.Minute),
 	}
 	app.hasher = app.authenticator
+	app.passwordChangeLimiter = ratelimit.New(passwordChangesPerWindow, passwordChangeWindow)
 	app.sessions = newSessionManager(app.sessionStore, options.SecureCookies, app.serverError)
 	app.crossOrigin.SetDenyHandler(http.HandlerFunc(app.crossOriginDenied))
 	return app, nil
@@ -146,6 +149,7 @@ func (app *Application) Routes() http.Handler {
 		// Every page registered in this group needs a signed-in user.
 		public.Group(func(private chi.Router) {
 			private.Use(app.requireUser)
+			private.Use(app.requireChosenPassword)
 			private.Get("/", app.home)
 			private.Get("/webhooks", app.webhookList)
 			private.Get("/webhooks/new", app.webhookNewForm)
@@ -161,6 +165,8 @@ func (app *Application) Routes() http.Handler {
 			private.With(app.limitTestEvents).Post("/webhooks/{id}/test", app.webhookTestEvent)
 			private.Get("/sign-out", app.signOutForm)
 			private.Post("/sign-out", app.signOut)
+			private.Get(passwordPath, app.passwordForm)
+			private.With(app.limitPasswordChanges).Post(passwordPath, app.passwordChange)
 			private.Route("/admin", func(admin chi.Router) {
 				admin.Use(app.requireAdmin)
 				admin.Get("/", app.adminHome)

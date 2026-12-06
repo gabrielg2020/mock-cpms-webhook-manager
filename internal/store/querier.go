@@ -11,6 +11,10 @@ import (
 type Querier interface {
 	AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) error
 	AddWebhookEvent(ctx context.Context, arg AddWebhookEventParams) error
+	// Replaces nothing unless the password is still the one that was checked. The user has
+	// chosen this password themselves, so they no longer have to change it. The new key ends
+	// every session they have, apart from the one that is given it.
+	ChangeOwnPassword(ctx context.Context, arg ChangeOwnPasswordParams) (int64, error)
 	ClearFailedSignIns(ctx context.Context, id int64) error
 	CountAuditEntries(ctx context.Context, action string) (int64, error)
 	CountFailedSignIn(ctx context.Context, id int64) (int64, error)
@@ -53,6 +57,7 @@ type Querier interface {
 	GetTeamUse(ctx context.Context, id int64) (GetTeamUseRow, error)
 	GetUserAccount(ctx context.Context, id int64) (GetUserAccountRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
+	GetUserPasswordHash(ctx context.Context, id int64) (string, error)
 	GetWebhook(ctx context.Context, id int64) (GetWebhookRow, error)
 	GetWebhookForTeam(ctx context.Context, arg GetWebhookForTeamParams) (GetWebhookForTeamRow, error)
 	// The team is part of the question, so the secret of one team's webhook is never
@@ -85,6 +90,9 @@ type Querier interface {
 	// password of the account doing it. The new key ends every session the user has. A lock
 	// left by wrong passwords is lifted, because the password they were guesses at has gone.
 	ResetUserPassword(ctx context.Context, arg ResetUserPasswordParams) (int64, error)
+	// Puts a demo account back on the configured password, with no need to change it. The
+	// new key signs out whoever was using the account with another password.
+	RestoreSeededUser(ctx context.Context, arg RestoreSeededUserParams) error
 	// Replaces nothing unless the webhook is still the one that was checked: the same team
 	// and environment, at the version the confirmation page was drawn from.
 	RotateWebhookSecret(ctx context.Context, arg RotateWebhookSecretParams) (int64, error)
@@ -94,7 +102,7 @@ type Querier interface {
 	// The seed queries add a row only if it is not already there, so seeding can run on every start
 	// A team whose name differs only in its capitals counts as already there.
 	SeedTeam(ctx context.Context, name string) error
-	SeedUser(ctx context.Context, arg SeedUserParams) error
+	SeedUser(ctx context.Context, arg SeedUserParams) (int64, error)
 	SeedWebhook(ctx context.Context, arg SeedWebhookParams) (int64, error)
 	SeedWebhookEvent(ctx context.Context, arg SeedWebhookEventParams) (int64, error)
 	// Changes nothing unless the environment is still at the version the form was drawn from.
