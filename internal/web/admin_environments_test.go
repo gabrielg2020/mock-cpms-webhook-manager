@@ -1238,7 +1238,12 @@ func TestAuditSubject(t *testing.T) {
 		"detail that is not an object":       {entity: "event_type", detail: `[]`},
 		"detail that cannot be read":         {entity: "environment", detail: `{`},
 		"a webhook's detail that is damaged": {entity: "webhook", detail: `{`},
-		"something the page does not know":   {entity: "team", detail: `{"team":"MOT","environment":"dev01"}`},
+		"a team":                             {entity: "team", detail: `{"team":"Enforcement"}`, want: "Enforcement"},
+		"a team that was renamed":            {entity: "team", detail: `{"team":"Enforcement","was":"MOT"}`, want: "Enforcement, renamed from MOT"},
+		"a team saved under the same name":   {entity: "team", detail: `{"team":"MOT","was":"MOT"}`, want: "MOT"},
+		"a team with no name":                {entity: "team", detail: `{"was":"MOT"}`},
+		"a team's detail that is damaged":    {entity: "team", detail: `{`},
+		"something the page does not know":   {entity: "invoice", detail: `{"team":"MOT","environment":"dev01"}`},
 	}
 
 	for name, testCase := range testCases {
