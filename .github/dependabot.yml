@@ -32,6 +32,15 @@ updates:
       - dependency-name: golang
         update-types: [version-update:semver-major, version-update:semver-minor]
 
+  # The ZAP image is only ever run by CI. Its Dockerfile is never built: it is where the
+  # version is written down, because Dependabot does not read image versions in workflows.
+  - package-ecosystem: docker
+    directory: /.zap
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci(deps)"
+
   - package-ecosystem: npm
     directory: /
     schedule:
