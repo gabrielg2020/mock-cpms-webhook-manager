@@ -48,5 +48,6 @@ output "demo_password_parameters" {
   value = [
     aws_ssm_parameter.seed_admin_password.name,
     aws_ssm_parameter.seed_member_password.name,
+    aws_ssm_parameter.seed_member2_password.name,
   ]
 }

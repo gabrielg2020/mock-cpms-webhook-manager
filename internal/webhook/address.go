@@ -35,13 +35,17 @@ var reserved = []netip.Prefix{
 // IsPublicAddress reports whether an address is one a webhook may be sent to: a host on the
 // public internet, and not this server, its network or anything reserved.
 func IsPublicAddress(address netip.Addr) bool {
+	// An address tied to one network interface, such as fe80::1%eth0, is not an address on
+	// the internet. This is asked first, because Unmap forgets the interface.
+	if address.Zone() != "" {
+		return false
+	}
 	// ::ffff:127.0.0.1 is 127.0.0.1 written as IPv6, and must be judged as 127.0.0.1.
 	address = address.Unmap()
 
 	if !address.IsValid() {
 		return false
 	}
-	// An address tied to one network interface, such as fe80::1%eth0, is in no range at all.
 	if address.Is6() && !globalUnicastIPv6.Contains(address) {
 		return false
 	}

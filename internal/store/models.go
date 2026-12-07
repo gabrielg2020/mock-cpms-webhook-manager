@@ -45,6 +45,7 @@ type Team struct {
 	ID        int64
 	Name      string
 	CreatedAt string
+	Version   int64
 }
 
 type User struct {

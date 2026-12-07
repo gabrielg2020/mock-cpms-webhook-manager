@@ -18,6 +18,8 @@ type Querier interface {
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (int64, error)
 	// Returns no row when an event type already has the code.
 	CreateEventType(ctx context.Context, arg CreateEventTypeParams) (int64, error)
+	// Returns no row when a team already has the name, whatever its capitals.
+	CreateTeam(ctx context.Context, name string) (int64, error)
 	// Returns no row when the team already has a webhook for the environment.
 	CreateWebhook(ctx context.Context, arg CreateWebhookParams) (int64, error)
 	// Deletes nothing unless the environment is still the one that was checked, and nothing
@@ -28,6 +30,9 @@ type Querier interface {
 	DeleteEventType(ctx context.Context, arg DeleteEventTypeParams) (int64, error)
 	DeleteExpiredSessions(ctx context.Context, expiry float64) error
 	DeleteSession(ctx context.Context, token string) error
+	// Deletes nothing unless the team is still the one that was checked, and nothing while it
+	// has a member or a webhook.
+	DeleteTeam(ctx context.Context, arg DeleteTeamParams) (int64, error)
 	// Deletes nothing unless the webhook is still the one that was checked.
 	DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) (int64, error)
 	DeleteWebhookEvents(ctx context.Context, webhookID int64) error
@@ -36,7 +41,9 @@ type Querier interface {
 	GetEventTypeUse(ctx context.Context, id int64) (GetEventTypeUseRow, error)
 	GetSession(ctx context.Context, arg GetSessionParams) ([]byte, error)
 	GetSignedInUser(ctx context.Context, id int64) (GetSignedInUserRow, error)
+	// Capitals are ignored, as they are when the database decides whether a name is taken.
 	GetTeamByName(ctx context.Context, name string) (Team, error)
+	GetTeamUse(ctx context.Context, id int64) (GetTeamUseRow, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetWebhook(ctx context.Context, id int64) (GetWebhookRow, error)
 	GetWebhookForTeam(ctx context.Context, arg GetWebhookForTeamParams) (GetWebhookForTeamRow, error)
@@ -54,6 +61,8 @@ type Querier interface {
 	// Every event type, and how many webhooks are subscribed to it.
 	ListEventTypeUse(ctx context.Context) ([]ListEventTypeUseRow, error)
 	ListEventTypes(ctx context.Context) ([]EventType, error)
+	// Every team, how many members it has and how many webhooks.
+	ListTeamUse(ctx context.Context) ([]ListTeamUseRow, error)
 	ListTeams(ctx context.Context) ([]Team, error)
 	ListWebhookEventTypes(ctx context.Context, webhookID int64) ([]EventType, error)
 	ListWebhooks(ctx context.Context) ([]ListWebhooksRow, error)
@@ -68,6 +77,7 @@ type Querier interface {
 	SeedEnvironment(ctx context.Context, arg SeedEnvironmentParams) error
 	SeedEventType(ctx context.Context, arg SeedEventTypeParams) error
 	// The seed queries add a row only if it is not already there, so seeding can run on every start
+	// A team whose name differs only in its capitals counts as already there.
 	SeedTeam(ctx context.Context, name string) error
 	SeedUser(ctx context.Context, arg SeedUserParams) error
 	SeedWebhook(ctx context.Context, arg SeedWebhookParams) (int64, error)
@@ -77,6 +87,8 @@ type Querier interface {
 	// Changes nothing unless the event type is still at the version the form was drawn from.
 	// The code is not changed: services that receive the event know it by that name.
 	UpdateEventTypeDescription(ctx context.Context, arg UpdateEventTypeDescriptionParams) (int64, error)
+	// Changes nothing unless the team is still at the version the form was drawn from.
+	UpdateTeam(ctx context.Context, arg UpdateTeamParams) (int64, error)
 	// Changes nothing unless the webhook is still the one that was checked: the same team
 	// and environment, at the version the form was drawn from.
 	UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (int64, error)

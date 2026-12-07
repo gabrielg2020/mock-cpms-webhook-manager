@@ -12,6 +12,11 @@ ephemeral "random_password" "seed_member" {
   special = false
 }
 
+ephemeral "random_password" "seed_member2" {
+  length  = 24
+  special = false
+}
+
 ephemeral "random_bytes" "secret_encryption_key" {
   length = 32
 }
@@ -35,6 +40,14 @@ resource "aws_ssm_parameter" "seed_member_password" {
   description      = "Password the demo member account is given when an empty database is seeded"
   type             = "SecureString"
   value_wo         = ephemeral.random_password.seed_member.result
+  value_wo_version = 1
+}
+
+resource "aws_ssm_parameter" "seed_member2_password" {
+  name             = "/${local.name}/seed_member2_password"
+  description      = "Password the second demo member account, in the other team, is given when it is first added"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.seed_member2.result
   value_wo_version = 1
 }
 

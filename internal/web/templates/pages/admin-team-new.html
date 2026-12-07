@@ -1,0 +1,24 @@
+{{ define "title" }}{{ if .Page.Form.Errors.Any }}Error: {{ end }}Add a team{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/teams" class="govuk-back-link">Back to teams</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "error-summary" .Page.Form.Errors }}
+
+    <h1 class="govuk-heading-l">Add a team</h1>
+
+    <form method="post" action="/admin/teams/new" novalidate>
+      {{ template "team-fields" .Page.Form }}
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Add team</button>
+        <a class="govuk-link" href="/admin/teams">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

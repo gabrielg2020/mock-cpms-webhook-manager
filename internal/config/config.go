@@ -20,6 +20,7 @@ type Config struct {
 	SeedDemoData        bool
 	SeedAdminPassword   string
 	SeedMemberPassword  string
+	SeedMember2Password string
 	SeedReceiverURL     string
 	SeedReceiverSecret  string
 	SecureCookies       bool
@@ -59,6 +60,14 @@ func Load() (Config, error) {
 		}
 		if len(cfg.SeedMemberPassword) < minSeedPasswordLength {
 			problems = append(problems, fmt.Sprintf("SEED_MEMBER_PASSWORD must be at least %d characters when SEED_DEMO_DATA is true", minSeedPasswordLength))
+		}
+
+		// The second demo member is optional. A new image is deployed as soon as it is merged,
+		// but the server only passes a new variable once its infrastructure has been applied,
+		// so an image that needed this one could not be deployed in between.
+		cfg.SeedMember2Password = os.Getenv("SEED_MEMBER2_PASSWORD")
+		if cfg.SeedMember2Password != "" && len(cfg.SeedMember2Password) < minSeedPasswordLength {
+			problems = append(problems, fmt.Sprintf("SEED_MEMBER2_PASSWORD must be at least %d characters when it is set", minSeedPasswordLength))
 		}
 
 		// The demo receiver is optional, but its address without its secret, or the other

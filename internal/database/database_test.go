@@ -162,6 +162,58 @@ func TestMigrateUpgradesADatabaseThatAlreadyHasData(t *testing.T) {
 	if countRows(t, db, "SELECT count(*) FROM environments WHERE name = 'dev01' AND version = 1") != 1 {
 		t.Error("a new environment does not start at version 1")
 	}
+
+	if countRows(t, db, "SELECT count(*) FROM teams WHERE id = 1 AND name = 'MOT' AND version = 1") != 1 {
+		t.Error("the team was not kept as it was, at version 1")
+	}
+	if countRows(t, db, "SELECT count(*) FROM webhooks WHERE team_id = 1") != 1 {
+		t.Error("the webhook lost its team")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO teams (name) VALUES ('Theory Test')`); err != nil {
+		t.Fatalf("add a team after migrating: %v", err)
+	}
+	if countRows(t, db, "SELECT count(*) FROM teams WHERE name = 'Theory Test' AND version = 1") != 1 {
+		t.Error("a new team does not start at version 1")
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO teams (name) VALUES ('mot')`); err == nil {
+		t.Error("after migrating, two teams can have names that differ only in their capitals")
+	}
+}
+
+// The index that keeps team names apart whatever their capitals cannot be built over two
+// names that already clash. The migration then fails as a whole: the app does not start,
+// and the database is left as it was for the previous version to use.
+func TestMigrateStopsWhenTeamNamesAlreadyClash(t *testing.T) {
+	db := openTestDatabase(t)
+	ctx := context.Background()
+	earlier := fstest.MapFS{}
+	for _, name := range []string{"0001_init.sql", "0002_reference_data_versions.sql"} {
+		statements, err := embeddedMigrations.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		earlier[name] = &fstest.MapFile{Data: statements}
+	}
+	if err := migrate(ctx, db, earlier); err != nil {
+		t.Fatalf("apply the earlier migrations: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO teams (name) VALUES ('MOT'), ('mot')`); err != nil {
+		t.Fatalf("insert two teams whose names differ only in their capitals: %v", err)
+	}
+
+	if err := Migrate(ctx, db); err == nil {
+		t.Fatal("expected the migration to fail, got nil")
+	}
+
+	if countRows(t, db, "SELECT count(*) FROM schema_migrations") != 2 {
+		t.Error("the failed migration was recorded as applied")
+	}
+	if countRows(t, db, "SELECT count(*) FROM pragma_table_info('teams') WHERE name = 'version'") != 0 {
+		t.Error("half of the failed migration was kept: teams has a version column")
+	}
+	if countRows(t, db, "SELECT count(*) FROM teams") != 2 {
+		t.Error("the teams were not left as they were")
+	}
 }
 
 func TestMigrateRollsBackAFailedMigration(t *testing.T) {
@@ -221,6 +273,14 @@ func TestSchemaEnforcesBusinessRules(t *testing.T) {
 			statement: `DELETE FROM event_types WHERE id = 1`,
 		},
 		{
+			name:      "a team with a member cannot be deleted",
+			statement: `DELETE FROM teams WHERE id = 2`,
+		},
+		{
+			name:      "team names are unique whatever their capitals",
+			statement: `INSERT INTO teams (name) VALUES ('mot')`,
+		},
+		{
 			name:      "environment names are unique",
 			statement: `INSERT INTO environments (name, is_production, sort_order) VALUES ('dev01', 1, 2)`,
 		},
@@ -248,9 +308,10 @@ func TestSchemaEnforcesBusinessRules(t *testing.T) {
 			ctx := context.Background()
 
 			fixtures := []string{
-				`INSERT INTO teams (id, name) VALUES (1, 'MOT')`,
+				`INSERT INTO teams (id, name) VALUES (1, 'MOT'), (2, 'Theory Test')`,
 				`INSERT INTO environments (id, name, is_production, sort_order) VALUES (1, 'dev01', 0, 1)`,
 				`INSERT INTO users (email, display_name, password_hash, role) VALUES ('admin@example.com', 'Admin', 'hash', 'admin')`,
+				`INSERT INTO users (email, display_name, password_hash, role, team_id) VALUES ('member@example.com', 'Member', 'hash', 'member', 2)`,
 				`INSERT INTO webhooks (id, team_id, environment_id, url, secret_ciphertext, secret_last4) VALUES (1, 1, 1, 'https://example.com/hook', x'00', '0000')`,
 				`INSERT INTO event_types (id, code, description) VALUES (1, 'payment.succeeded', 'A payment was taken')`,
 				`INSERT INTO webhook_events (webhook_id, event_type_id) VALUES (1, 1)`,
