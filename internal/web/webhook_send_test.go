@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -314,8 +315,8 @@ func TestTestEventsAreLimitedForEachUser(t *testing.T) {
 	}
 
 	refused := send(t, routes, http.MethodPost, target, url.Values{}, member)
-	if refused.Code != http.StatusTooManyRequests || !strings.Contains(refused.Body.String(), "you have sent too many test events") {
-		t.Errorf("one more: status = %d, want the 429 page", refused.Code)
+	if refused.Code != http.StatusTooManyRequests || !strings.Contains(refused.Body.String(), tooManyTestEvents) {
+		t.Errorf("one more: status = %d, want 429 saying there have been too many", refused.Code)
 	}
 	if wait, err := strconv.Atoi(refused.Header().Get("Retry-After")); err != nil || wait < 1 || wait > 61 {
 		t.Errorf("Retry-After = %q, want up to a minute", refused.Header().Get("Retry-After"))
@@ -331,6 +332,237 @@ func TestTestEventsAreLimitedForEachUser(t *testing.T) {
 	}
 	if response := send(t, routes, http.MethodPost, target, url.Values{}, admin); response.Code != http.StatusOK {
 		t.Errorf("another account from the same address: status = %d, want 200", response.Code)
+	}
+}
+
+// Someone over the limit is answered on the webhook's own page, with the problem at the
+// top where an error summary goes, and not on a page that says nothing else.
+func TestTooManyTestEventsIsShownOnTheWebhooksPage(t *testing.T) {
+	app, db, _ := newWebhookApplication(t)
+	sender := &fakeSender{delivery: delivered()}
+	app.sender = sender
+	app.testEventLimiter = ratelimit.New(1, time.Minute)
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+	path := webhookPath(t, db, memberTeam, "dev01")
+	if response := send(t, routes, http.MethodPost, path+"/test", url.Values{}, member); response.Code != http.StatusOK {
+		t.Fatalf("the first test event: status = %d, want 200", response.Code)
+	}
+
+	refused := send(t, routes, http.MethodPost, path+"/test", url.Values{}, member)
+	body := refused.Body.String()
+
+	if refused.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", refused.Code)
+	}
+	for what, want := range map[string]string{
+		"the problem, linked to the button":     `<li><a href="#send-test-event">` + tooManyTestEvents + `</a></li>`,
+		"an error summary that takes the focus": `<div class="govuk-error-summary" data-module="govuk-error-summary">`,
+		"Error at the start of the title":       `<title>Error: MOT webhook for dev01`,
+		"the webhook":                           memberTeamURLs[0],
+		"the button, to try again later":        `id="send-test-event"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page does not show %s", what)
+		}
+	}
+	if strings.Contains(body, "Test event delivered") || strings.Contains(body, "evt_TESTEVENT") {
+		t.Error("the page shows a result, although nothing was sent")
+	}
+	if wait, err := strconv.Atoi(refused.Header().Get("Retry-After")); err != nil || wait < 1 || wait > 61 {
+		t.Errorf("Retry-After = %q, want up to a minute", refused.Header().Get("Retry-After"))
+	}
+	if len(sender.destinations) != 1 || testEvents(t, app) != 1 {
+		t.Errorf("sent %d and recorded %d, want only the first", len(sender.destinations), testEvents(t, app))
+	}
+
+	// The page is the ordinary one when nothing has been refused.
+	ordinary := send(t, routes, http.MethodGet, path, nil, member).Body.String()
+	if strings.Contains(ordinary, "govuk-error-summary") || strings.Contains(ordinary, "<title>Error: ") {
+		t.Error("the webhook's page shows a problem when there is none")
+	}
+}
+
+// htmx puts the same problem where the result would have gone. That place is already read
+// out by screen readers, so the answer has no alert of its own inside it.
+func TestTooManyTestEventsIsSentToHtmxAsTheProblemAlone(t *testing.T) {
+	app, db, _ := newWebhookApplication(t)
+	sender := &fakeSender{delivery: delivered()}
+	app.sender = sender
+	app.testEventLimiter = ratelimit.New(1, time.Minute)
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+	target := webhookPath(t, db, memberTeam, "dev01") + "/test"
+	if response := sendHTMX(t, routes, http.MethodPost, target, url.Values{}, member); response.Code != http.StatusOK {
+		t.Fatalf("the first test event: status = %d, want 200", response.Code)
+	}
+
+	refused := sendHTMX(t, routes, http.MethodPost, target, url.Values{}, member)
+
+	const want = `<div class="govuk-error-summary">
+  <h3 class="govuk-error-summary__title">There is a problem</h3>
+  <div class="govuk-error-summary__body">
+    <p>` + tooManyTestEvents + `</p>
+  </div>
+</div>`
+	if refused.Code != http.StatusTooManyRequests || strings.TrimSpace(refused.Body.String()) != want {
+		t.Errorf("status = %d with %q, want 429 with the problem and nothing else", refused.Code, refused.Body.String())
+	}
+	if wait, err := strconv.Atoi(refused.Header().Get("Retry-After")); err != nil || wait < 1 || wait > 61 {
+		t.Errorf("Retry-After = %q, want up to a minute", refused.Header().Get("Retry-After"))
+	}
+	if len(sender.destinations) != 1 || testEvents(t, app) != 1 {
+		t.Errorf("sent %d and recorded %d, want only the first", len(sender.destinations), testEvents(t, app))
+	}
+}
+
+// The limit is one count for an account, however its requests are sent.
+func TestTheTestEventLimitCountsRequestsWithAndWithoutHtmxTogether(t *testing.T) {
+	app, db, _ := newWebhookApplication(t)
+	sender := &fakeSender{delivery: delivered()}
+	app.sender = sender
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+	target := webhookPath(t, db, memberTeam, "dev01") + "/test"
+
+	for attempt := 1; attempt <= testEventsPerMinute; attempt++ {
+		request := send
+		if attempt%2 == 0 {
+			request = sendHTMX
+		}
+		if response := request(t, routes, http.MethodPost, target, url.Values{}, member); response.Code != http.StatusOK {
+			t.Fatalf("attempt %d: status = %d, want 200", attempt, response.Code)
+		}
+	}
+
+	for name, request := range map[string]func(*testing.T, http.Handler, string, string, url.Values, ...*http.Cookie) *httptest.ResponseRecorder{"without htmx": send, "with htmx": sendHTMX} {
+		if response := request(t, routes, http.MethodPost, target, url.Values{}, member); response.Code != http.StatusTooManyRequests {
+			t.Errorf("one more %s: status = %d, want 429", name, response.Code)
+		}
+	}
+	if len(sender.destinations) != testEventsPerMinute || testEvents(t, app) != testEventsPerMinute {
+		t.Errorf("sent %d and recorded %d, want %d of each", len(sender.destinations), testEvents(t, app), testEventsPerMinute)
+	}
+}
+
+// Being over the limit must not show anything of a webhook the user could not otherwise see.
+func TestTooManyTestEventsShowsNothingOfAWebhookTheUserMayNotSee(t *testing.T) {
+	app, db, logs := newWebhookApplication(t)
+	sender := &fakeSender{delivery: delivered()}
+	app.sender = sender
+	app.testEventLimiter = ratelimit.New(1, time.Minute)
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+	missing := send(t, routes, http.MethodGet, "/webhooks/999999", nil, member)
+	if response := send(t, routes, http.MethodPost, webhookPath(t, db, memberTeam, "dev01")+"/test", url.Values{}, member); response.Code != http.StatusOK {
+		t.Fatalf("the member's one test event: status = %d, want 200", response.Code)
+	}
+
+	for _, target := range []string{webhookPath(t, db, otherTeam, "dev01") + "/test", "/webhooks/999999/test", "/webhooks/abc/test"} {
+		for name, response := range map[string]*httptest.ResponseRecorder{
+			"without htmx": send(t, routes, http.MethodPost, target, url.Values{}, member),
+			"with htmx":    sendHTMX(t, routes, http.MethodPost, target, url.Values{}, member),
+		} {
+			if response.Code != http.StatusNotFound || response.Body.String() != missing.Body.String() {
+				t.Errorf("%s %s: status = %d, want the same 404 page as a webhook that does not exist", target, name, response.Code)
+			}
+			if response.Header().Get("Retry-After") != "" {
+				t.Errorf("%s %s: the answer says when to try again, which shows the request was understood", target, name)
+			}
+		}
+	}
+	if len(sender.destinations) != 1 || len(logLines(t, logs, "access denied")) != 0 {
+		t.Error("an event was sent, or another team's webhook was answered as a refusal")
+	}
+}
+
+func TestATestEventSentByHtmxIsAnsweredWithTheResultAlone(t *testing.T) {
+	app, db, logs := newWebhookApplication(t)
+	sender := &fakeSender{delivery: delivered()}
+	app.sender = sender
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+	path := webhookPath(t, db, memberTeam, "dev01")
+	secret := storedSecret(t, db, path)
+
+	page := send(t, routes, http.MethodGet, path, nil, member).Body.String()
+	for what, want := range map[string]string{
+		"a form htmx sends in place":    `action="` + path + `/test" novalidate hx-post="` + path + `/test" hx-target="#test-event-result" hx-sync="this:drop"`,
+		"somewhere to put the result":   `<div id="test-event-result" role="status"></div>`,
+		"a line to show while it waits": `<p class="govuk-body htmx-indicator">Sending the test event…</p>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the webhook's page does not have %s", what)
+		}
+	}
+
+	response := sendHTMX(t, routes, http.MethodPost, path+"/test", url.Values{}, member)
+	body := response.Body.String()
+
+	if response.Code != http.StatusOK || wholePage(response) {
+		t.Fatalf("status = %d, want 200 with the result and no page around it", response.Code)
+	}
+	for what, want := range map[string]string{
+		"that it was delivered": `<h3 class="govuk-heading-s">Test event delivered</h3>`,
+		"the explanation":       "The destination accepted the test event.",
+		"the status":            `<strong class="govuk-tag govuk-tag--green">Status 200</strong>`,
+		"the time taken":        "42 milliseconds",
+		"the event's ID":        "evt_TESTEVENT",
+		"the signature":         "sha256=0123456789abcdef",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the result does not show %s", what)
+		}
+	}
+	for _, unwanted := range []string{"<h1", "<title>", "govuk-back-link", "Send another test event", "<form", secret} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the result contains %q", unwanted)
+		}
+	}
+
+	// Sent the ordinary way as well, the two leave the same behind them.
+	if plain := send(t, routes, http.MethodPost, path+"/test", url.Values{}, member); plain.Code != http.StatusOK || !wholePage(plain) {
+		t.Fatalf("without htmx: status = %d, want 200 with the whole page", plain.Code)
+	}
+	if len(sender.destinations) != 2 || sender.destinations[0] != memberTeamURLs[0] || sender.secrets[0] != secret || sender.secrets[1] != secret {
+		t.Errorf("sent to %q, want the webhook's own URL twice, signed with its secret", sender.destinations)
+	}
+	const recorded = `
+		SELECT COUNT(*) FROM audit_log JOIN users ON users.id = audit_log.user_id
+		WHERE audit_log.action = 'webhook.test_event_sent' AND audit_log.entity_id = ?
+		  AND audit_log.detail = '{"team":"MOT","environment":"dev01"}' AND users.email = ?`
+	if count(t, db, recorded, strings.TrimPrefix(path, "/webhooks/"), seed.MemberEmail) != 2 {
+		t.Error("the two test events were not recorded alike")
+	}
+	if len(logLines(t, logs, "test event delivered")) != 2 {
+		t.Error("the two test events were not logged alike")
+	}
+}
+
+func TestATestEventSentByHtmxThatIsNotDelivered(t *testing.T) {
+	app, db, logs := newWebhookApplication(t)
+	failure := errors.New("dial tcp 10.1.2.3:443: destination is not a public address on port 443")
+	app.sender = &fakeSender{delivery: webhook.Delivery{Outcome: webhook.NotAllowed, Err: failure}}
+	routes := app.Routes()
+	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
+
+	response := sendHTMX(t, routes, http.MethodPost, webhookPath(t, db, memberTeam, "dev01")+"/test", url.Values{}, member)
+	body := response.Body.String()
+
+	if response.Code != http.StatusOK || wholePage(response) {
+		t.Fatalf("status = %d, want 200 with the result and no page around it", response.Code)
+	}
+	if !strings.Contains(body, `<h3 class="govuk-heading-s">Test event not delivered</h3>`) || !strings.Contains(body, "Nothing was sent. CPMS only sends events to public internet addresses") || !strings.Contains(body, "No answer") {
+		t.Error("the result does not say what happened")
+	}
+	if strings.Contains(body, failure.Error()) || strings.Contains(body, "10.1.2.3") {
+		t.Error("the result shows the underlying error")
+	}
+	if lines := logLines(t, logs, "test event not delivered"); len(lines) != 1 || lines[0]["error"] != failure.Error() {
+		t.Errorf("logged %v, want one warning with the error", lines)
+	}
+	if testEvents(t, app) != 1 {
+		t.Error("the attempt was not recorded")
 	}
 }
 

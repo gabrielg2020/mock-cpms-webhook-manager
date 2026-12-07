@@ -297,7 +297,7 @@ func TestTeamQueriesReturnOnlyThatTeamsWebhooks(t *testing.T) {
 	memberTeamID := teamID(t, db, memberTeam)
 	otherTeamID := teamID(t, db, otherTeam)
 
-	rows, err := queries.ListWebhooksForTeam(t.Context(), memberTeamID)
+	rows, err := queries.ListWebhooksForTeam(t.Context(), store.ListWebhooksForTeamParams{TeamID: memberTeamID})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -309,11 +309,27 @@ func TestTeamQueriesReturnOnlyThatTeamsWebhooks(t *testing.T) {
 			t.Errorf("listed webhook %d, which belongs to team %d", row.ID, row.TeamID)
 		}
 	}
-	if none, err := queries.ListWebhooksForTeam(t.Context(), 0); err != nil || len(none) != 0 {
+	if none, err := queries.ListWebhooksForTeam(t.Context(), store.ListWebhooksForTeamParams{TeamID: 0}); err != nil || len(none) != 0 {
 		t.Errorf("team 0 listed %d webhooks (error %v), want none", len(none), err)
 	}
 
-	others, err := queries.ListWebhooksForTeam(t.Context(), otherTeamID)
+	// Asking for one environment narrows the list and never widens it to another team.
+	for environment, want := range map[string]int{"dev01": 1, "prod": 1, "int": 0, "no-such-environment": 0} {
+		inEnvironment, err := queries.ListWebhooksForTeam(t.Context(), store.ListWebhooksForTeamParams{TeamID: memberTeamID, Environment: environment})
+		if err != nil || len(inEnvironment) != want {
+			t.Errorf("%s: listed %d webhooks (error %v), want %d", environment, len(inEnvironment), err, want)
+		}
+		for _, row := range inEnvironment {
+			if row.TeamID != memberTeamID || row.EnvironmentName != environment {
+				t.Errorf("%s: listed webhook %d of team %d in %s", environment, row.ID, row.TeamID, row.EnvironmentName)
+			}
+		}
+	}
+	if none, err := queries.ListWebhooksForTeam(t.Context(), store.ListWebhooksForTeamParams{TeamID: 0, Environment: "dev01"}); err != nil || len(none) != 0 {
+		t.Errorf("team 0 listed %d webhooks in dev01 (error %v), want none", len(none), err)
+	}
+
+	others, err := queries.ListWebhooksForTeam(t.Context(), store.ListWebhooksForTeamParams{TeamID: otherTeamID})
 	if err != nil || len(others) == 0 {
 		t.Fatalf("list the other team: %d rows, error %v", len(others), err)
 	}
@@ -332,8 +348,8 @@ type queriesWithoutTeamFilter struct {
 	store.Querier
 }
 
-func (queries queriesWithoutTeamFilter) ListWebhooksForTeam(ctx context.Context, _ int64) ([]store.ListWebhooksForTeamRow, error) {
-	rows, err := queries.ListWebhooks(ctx)
+func (queries queriesWithoutTeamFilter) ListWebhooksForTeam(ctx context.Context, arg store.ListWebhooksForTeamParams) ([]store.ListWebhooksForTeamRow, error) {
+	rows, err := queries.ListWebhooks(ctx, arg.Environment)
 	unfiltered := make([]store.ListWebhooksForTeamRow, 0, len(rows))
 	for _, row := range rows {
 		unfiltered = append(unfiltered, store.ListWebhooksForTeamRow(row))
@@ -410,6 +426,7 @@ func TestWebhookPagesReportADatabaseFailure(t *testing.T) {
 		target        func(t *testing.T, db *sql.DB) string
 	}{
 		"list":                {breakDatabase: "DROP TABLE webhook_events; DROP TABLE webhooks", target: func(*testing.T, *sql.DB) string { return "/webhooks" }},
+		"the list's filter":   {breakDatabase: "DROP TABLE webhook_events; DROP TABLE webhooks; DROP TABLE environments", target: func(*testing.T, *sql.DB) string { return "/webhooks" }},
 		"detail":              {breakDatabase: "DROP TABLE webhook_events; DROP TABLE webhooks", target: func(*testing.T, *sql.DB) string { return "/webhooks/1" }},
 		"events for a detail": {breakDatabase: "DROP TABLE webhook_events", target: func(t *testing.T, db *sql.DB) string { return webhookPath(t, db, memberTeam, "dev01") }},
 	}

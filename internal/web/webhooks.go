@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/authz"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/store"
+	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/validation"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -30,10 +33,16 @@ type webhookListPage struct {
 	Notice   string
 	Webhooks []webhookSummary
 	ShowTeam bool
+	// Environments is what the filter offers. Environment is the one the list is
+	// filtered to, or "" for all of them.
+	Environments []string
+	Environment  string
 }
 
 type webhookDetailPage struct {
-	Notice          string
+	Notice string
+	// Errors holds a test event that was refused. Nothing else on this page can go wrong.
+	Errors          validation.Errors
 	Webhook         webhookSummary
 	Events          []store.EventType
 	SecretLastFour  string
@@ -49,13 +58,23 @@ func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFrom(r.Context())
 	teamID, everyTeam := authz.VisibleTeam(user.Subject)
 
+	environments, err := app.queries.ListEnvironmentNames(r.Context())
+	if err != nil {
+		app.serverError(w, r, err)
+		return
+	}
+	environment, known := environmentFilter(r.URL.Query(), environments)
+	if !known {
+		app.notFound(w, r)
+		return
+	}
+
 	var rows []store.ListWebhooksRow
-	var err error
 	if everyTeam {
-		rows, err = app.queries.ListWebhooks(r.Context())
+		rows, err = app.queries.ListWebhooks(r.Context(), environment)
 	} else {
 		var teamRows []store.ListWebhooksForTeamRow
-		teamRows, err = app.queries.ListWebhooksForTeam(r.Context(), teamID)
+		teamRows, err = app.queries.ListWebhooksForTeam(r.Context(), store.ListWebhooksForTeamParams{TeamID: teamID, Environment: environment})
 		for _, row := range teamRows {
 			rows = append(rows, store.ListWebhooksRow(row))
 		}
@@ -65,7 +84,12 @@ func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page := webhookListPage{Notice: app.sessions.PopString(r.Context(), sessionNotice), ShowTeam: everyTeam}
+	page := webhookListPage{
+		Notice:       app.sessions.PopString(r.Context(), sessionNotice),
+		ShowTeam:     everyTeam,
+		Environments: environments,
+		Environment:  environment,
+	}
 	for _, row := range rows {
 		if !app.mayView(r.Context(), user, row.ID, row.TeamID, row.IsProduction) {
 			continue
@@ -79,7 +103,18 @@ func (app *Application) webhookList(w http.ResponseWriter, r *http.Request) {
 			Active:       row.Active == 1,
 		})
 	}
-	app.render(w, r, http.StatusOK, "webhooks", page)
+	app.renderPageOrFragment(w, r, http.StatusOK, "webhooks", "webhook-list", page)
+}
+
+// environmentFilter reads the environment to show from the address. None means every
+// environment. One that does not exist is refused, so the query only ever sees a name
+// that came from the database.
+func environmentFilter(query url.Values, environments []string) (string, bool) {
+	environment := query.Get("environment")
+	if environment == "" || slices.Contains(environments, environment) {
+		return environment, true
+	}
+	return "", false
 }
 
 // webhookFor loads the webhook in the address for someone who wants to do action to it.
@@ -115,6 +150,12 @@ func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	app.showWebhook(w, r, http.StatusOK, row, nil)
+}
+
+// showWebhook draws a webhook's page for someone already checked against it. problems is
+// empty unless the page is the answer to a test event that was refused.
+func (app *Application) showWebhook(w http.ResponseWriter, r *http.Request, status int, row store.GetWebhookRow, problems validation.Errors) {
 	user, _ := userFrom(r.Context())
 
 	events, err := app.queries.ListWebhookEventTypes(r.Context(), row.ID)
@@ -123,8 +164,9 @@ func (app *Application) webhookDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	app.render(w, r, http.StatusOK, "webhook", webhookDetailPage{
+	app.render(w, r, status, "webhook", webhookDetailPage{
 		Notice:          app.sessions.PopString(r.Context(), sessionNotice),
+		Errors:          problems,
 		Webhook:         summaryOf(row),
 		Events:          events,
 		SecretLastFour:  row.SecretLast4,

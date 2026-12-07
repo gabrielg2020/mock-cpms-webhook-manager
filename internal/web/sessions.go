@@ -115,6 +115,14 @@ func (app *Application) loadUser(next http.Handler) http.Handler {
 func (app *Application) requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, signedIn := userFrom(r.Context()); !signedIn {
+			if isHTMX(r) {
+				// The browser follows an ordinary redirect without telling htmx, which would
+				// then put the sign-in page inside part of this one. This header makes htmx
+				// send the whole browser there, and it is not read on a 3xx answer.
+				w.Header().Set("HX-Redirect", "/sign-in")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 			return
 		}

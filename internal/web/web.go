@@ -31,6 +31,9 @@ const (
 	signInAttemptsPerMinute = 10
 	// Each test event makes this server send a request to an address a user chose.
 	testEventsPerMinute = 5
+	// More than a person filling in the form needs, and few enough that the check is a
+	// slower way to look names up than saving the form, which has no limit.
+	urlChecksPerMinute = 20
 )
 
 // TestEventSender sends a signed test event to a destination and reports what happened.
@@ -76,6 +79,7 @@ type Application struct {
 	hasher passwordHasher
 	// passwordChangeLimiter counts per user, as testEventLimiter does.
 	passwordChangeLimiter *ratelimit.Limiter
+	urlCheckLimiter       *ratelimit.Limiter
 }
 
 func New(options Options) (*Application, error) {
@@ -114,6 +118,7 @@ func New(options Options) (*Application, error) {
 		crossOrigin:      http.NewCrossOriginProtection(),
 		signInLimiter:    ratelimit.New(signInAttemptsPerMinute, time.Minute),
 		testEventLimiter: ratelimit.New(testEventsPerMinute, time.Minute),
+		urlCheckLimiter:  ratelimit.New(urlChecksPerMinute, time.Minute),
 	}
 	app.hasher = app.authenticator
 	app.passwordChangeLimiter = ratelimit.New(passwordChangesPerWindow, passwordChangeWindow)
@@ -154,6 +159,7 @@ func (app *Application) Routes() http.Handler {
 			private.Get("/webhooks", app.webhookList)
 			private.Get("/webhooks/new", app.webhookNewForm)
 			private.Post("/webhooks/new", app.webhookCreate)
+			private.With(app.limitURLChecks).Post("/webhooks/validate-url", app.webhookURLCheck)
 			private.Get("/webhooks/{id}", app.webhookDetail)
 			private.Get("/webhooks/{id}/signing-secret", app.webhookSecret)
 			private.Get("/webhooks/{id}/rotate-secret", app.webhookRotateForm)

@@ -43,6 +43,13 @@ func (app *Application) requireChosenPassword(next http.Handler) http.Handler {
 		user, _ := userFrom(r.Context())
 		route := chi.RouteContext(r.Context()).RoutePattern()
 		if user.MustChangePassword && route != passwordPath && route != signOutPath {
+			if isHTMX(r) {
+				// As in requireUser: htmx would put the password page inside part of the
+				// page it was updating, so it is told to send the whole browser there.
+				w.Header().Set("HX-Redirect", passwordPath)
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			http.Redirect(w, r, passwordPath, http.StatusSeeOther)
 			return
 		}

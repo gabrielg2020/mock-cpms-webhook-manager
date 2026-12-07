@@ -5,6 +5,15 @@ FROM
   environments
 WHERE
   name = ?;
+-- name: ListEnvironmentNames :many
+-- What the filter on the webhook list offers.
+SELECT
+  name
+FROM
+  environments
+ORDER BY
+  sort_order,
+  name;
 -- name: ListEnvironmentsForTeam :many
 -- Every environment, and whether the team already has a webhook in it.
 -- Team 0 has no webhooks, so for it nothing is taken.
