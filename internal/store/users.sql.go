@@ -41,12 +41,98 @@ func (q *Queries) CountFailedSignIn(ctx context.Context, id int64) (int64, error
 	return failed_logins, err
 }
 
+const createUser = `-- name: CreateUser :one
+INSERT INTO users (email, display_name, password_hash, role, team_id, must_change_password, session_key)
+VALUES (
+  ?1,
+  ?2,
+  ?3,
+  ?4,
+  CASE WHEN ?4 = 'member' THEN CAST(?5 AS INTEGER) END,
+  1,
+  ?6
+)
+ON CONFLICT DO NOTHING
+RETURNING id
+`
+
+type CreateUserParams struct {
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	Role         string
+	TeamID       sql.NullInt64
+	SessionKey   string
+}
+
+// Returns no row when a user already has the email address, whatever its capitals. An
+// administrator is given no team, whatever is asked for. The password is one that
+// somebody else chose, so the user must change it.
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createUser,
+		arg.Email,
+		arg.DisplayName,
+		arg.PasswordHash,
+		arg.Role,
+		arg.TeamID,
+		arg.SessionKey,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteUser = `-- name: DeleteUser :execrows
+DELETE FROM users
+WHERE
+  users.id = ?1
+  AND users.email = ?2
+  AND users.version = ?3
+  AND users.id != ?4
+  AND (
+    users.role != 'admin'
+    OR EXISTS (
+      SELECT
+        1
+      FROM
+        users AS admins
+      WHERE
+        admins.role = 'admin'
+        AND admins.id != users.id
+    )
+  )
+`
+
+type DeleteUserParams struct {
+	ID           int64
+	Email        string
+	Version      int64
+	ActingUserID int64
+}
+
+// Deletes nothing unless the user is still the one that was checked. Nobody deletes the
+// account they are acting as, and an administrator is not deleted unless another is left.
+func (q *Queries) DeleteUser(ctx context.Context, arg DeleteUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUser,
+		arg.ID,
+		arg.Email,
+		arg.Version,
+		arg.ActingUserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getSignedInUser = `-- name: GetSignedInUser :one
 SELECT
   users.id,
+  users.email,
   users.display_name,
   users.role,
   users.team_id,
+  users.session_key,
   teams.name AS team_name
 FROM
   users
@@ -57,9 +143,11 @@ WHERE
 
 type GetSignedInUserRow struct {
 	ID          int64
+	Email       string
 	DisplayName string
 	Role        string
 	TeamID      sql.NullInt64
+	SessionKey  string
 	TeamName    sql.NullString
 }
 
@@ -68,17 +156,66 @@ func (q *Queries) GetSignedInUser(ctx context.Context, id int64) (GetSignedInUse
 	var i GetSignedInUserRow
 	err := row.Scan(
 		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Role,
+		&i.TeamID,
+		&i.SessionKey,
+		&i.TeamName,
+	)
+	return i, err
+}
+
+const getUserAccount = `-- name: GetUserAccount :one
+SELECT
+  users.id,
+  users.email,
+  users.display_name,
+  users.role,
+  users.team_id,
+  teams.name AS team_name,
+  users.locked_until,
+  users.must_change_password,
+  users.version
+FROM
+  users
+  LEFT JOIN teams ON teams.id = users.team_id
+WHERE
+  users.id = ?
+`
+
+type GetUserAccountRow struct {
+	ID                 int64
+	Email              string
+	DisplayName        string
+	Role               string
+	TeamID             sql.NullInt64
+	TeamName           sql.NullString
+	LockedUntil        sql.NullString
+	MustChangePassword int64
+	Version            int64
+}
+
+func (q *Queries) GetUserAccount(ctx context.Context, id int64) (GetUserAccountRow, error) {
+	row := q.db.QueryRowContext(ctx, getUserAccount, id)
+	var i GetUserAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
 		&i.DisplayName,
 		&i.Role,
 		&i.TeamID,
 		&i.TeamName,
+		&i.LockedUntil,
+		&i.MustChangePassword,
+		&i.Version,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT
-  id, email, display_name, password_hash, role, team_id, failed_logins, locked_until, created_at
+  id, email, display_name, password_hash, role, team_id, failed_logins, locked_until, created_at, version, must_change_password, session_key
 FROM
   users
 WHERE
@@ -98,8 +235,75 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.FailedLogins,
 		&i.LockedUntil,
 		&i.CreatedAt,
+		&i.Version,
+		&i.MustChangePassword,
+		&i.SessionKey,
 	)
 	return i, err
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT
+  users.id,
+  users.email,
+  users.display_name,
+  users.role,
+  users.team_id,
+  teams.name AS team_name,
+  users.locked_until,
+  users.must_change_password,
+  users.version
+FROM
+  users
+  LEFT JOIN teams ON teams.id = users.team_id
+ORDER BY
+  users.email
+`
+
+type ListUsersRow struct {
+	ID                 int64
+	Email              string
+	DisplayName        string
+	Role               string
+	TeamID             sql.NullInt64
+	TeamName           sql.NullString
+	LockedUntil        sql.NullString
+	MustChangePassword int64
+	Version            int64
+}
+
+// The email column ignores capitals, so the order does too.
+func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUsersRow
+	for rows.Next() {
+		var i ListUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.DisplayName,
+			&i.Role,
+			&i.TeamID,
+			&i.TeamName,
+			&i.LockedUntil,
+			&i.MustChangePassword,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockUser = `-- name: LockUser :exec
@@ -119,4 +323,104 @@ type LockUserParams struct {
 func (q *Queries) LockUser(ctx context.Context, arg LockUserParams) error {
 	_, err := q.db.ExecContext(ctx, lockUser, arg.LockedUntil, arg.ID)
 	return err
+}
+
+const resetUserPassword = `-- name: ResetUserPassword :execrows
+UPDATE users
+SET
+  password_hash = ?1,
+  session_key = ?2,
+  must_change_password = 1,
+  failed_logins = 0,
+  locked_until = NULL
+WHERE
+  users.id = ?3
+  AND users.email = ?4
+  AND users.id != ?5
+`
+
+type ResetUserPasswordParams struct {
+	PasswordHash string
+	SessionKey   string
+	ID           int64
+	Email        string
+	ActingUserID int64
+}
+
+// Replaces nothing unless the user is still the one that was checked, and never the
+// password of the account doing it. The new key ends every session the user has. A lock
+// left by wrong passwords is lifted, because the password they were guesses at has gone.
+func (q *Queries) ResetUserPassword(ctx context.Context, arg ResetUserPasswordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resetUserPassword,
+		arg.PasswordHash,
+		arg.SessionKey,
+		arg.ID,
+		arg.Email,
+		arg.ActingUserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateUser = `-- name: UpdateUser :execrows
+UPDATE users
+SET
+  display_name = ?1,
+  role = ?2,
+  team_id = CASE WHEN ?2 = 'member' THEN ?3 END,
+  version = version + 1
+WHERE
+  users.id = ?4
+  AND users.email = ?5
+  AND users.version = ?6
+  AND (
+    users.role = ?2
+    OR users.id != ?7
+  )
+  AND (
+    users.role != 'admin'
+    OR ?2 = 'admin'
+    OR EXISTS (
+      SELECT
+        1
+      FROM
+        users AS admins
+      WHERE
+        admins.role = 'admin'
+        AND admins.id != users.id
+    )
+  )
+`
+
+type UpdateUserParams struct {
+	DisplayName  string
+	Role         string
+	TeamID       sql.NullInt64
+	ID           int64
+	Email        string
+	Version      int64
+	ActingUserID int64
+}
+
+// Changes nothing unless the user is still the one the form was drawn for, at the version
+// it was drawn from. The email address is part of that, because a user who is given a
+// deleted user's ID starts at version 1 as well. Nobody changes the role of the account
+// they are acting as, and an administrator is not made a member unless another
+// administrator is left. An administrator is given no team, whatever is asked for.
+func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateUser,
+		arg.DisplayName,
+		arg.Role,
+		arg.TeamID,
+		arg.ID,
+		arg.Email,
+		arg.Version,
+		arg.ActingUserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

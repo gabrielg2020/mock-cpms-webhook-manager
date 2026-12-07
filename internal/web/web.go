@@ -72,6 +72,8 @@ type Application struct {
 	signInLimiter *ratelimit.Limiter
 	// testEventLimiter counts per user, because only a signed-in user can send one.
 	testEventLimiter *ratelimit.Limiter
+	// hasher is the authenticator, as the pages that set a password use it.
+	hasher passwordHasher
 }
 
 func New(options Options) (*Application, error) {
@@ -111,6 +113,7 @@ func New(options Options) (*Application, error) {
 		signInLimiter:    ratelimit.New(signInAttemptsPerMinute, time.Minute),
 		testEventLimiter: ratelimit.New(testEventsPerMinute, time.Minute),
 	}
+	app.hasher = app.authenticator
 	app.sessions = newSessionManager(app.sessionStore, options.SecureCookies, app.serverError)
 	app.crossOrigin.SetDenyHandler(http.HandlerFunc(app.crossOriginDenied))
 	return app, nil
@@ -169,6 +172,15 @@ func (app *Application) Routes() http.Handler {
 				admin.Post("/teams/{id}/edit", app.teamUpdate)
 				admin.Get("/teams/{id}/delete", app.teamDeleteForm)
 				admin.Post("/teams/{id}/delete", app.teamDelete)
+				admin.Get("/users", app.userList)
+				admin.Get("/users/new", app.userNewForm)
+				admin.Post("/users/new", app.userCreate)
+				admin.Get("/users/{id}/edit", app.userEditForm)
+				admin.Post("/users/{id}/edit", app.userUpdate)
+				admin.Get("/users/{id}/reset-password", app.userPasswordForm)
+				admin.Post("/users/{id}/reset-password", app.userPasswordReset)
+				admin.Get("/users/{id}/delete", app.userDeleteForm)
+				admin.Post("/users/{id}/delete", app.userDelete)
 				admin.Get("/environments", app.environmentList)
 				admin.Get("/environments/new", app.environmentNewForm)
 				admin.Post("/environments/new", app.environmentCreate)

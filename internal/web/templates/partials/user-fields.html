@@ -1,0 +1,50 @@
+{{ define "user-fields" }}
+{{ $nameError := .Errors.For "name" }}
+<div class="govuk-form-group{{ if $nameError }} govuk-form-group--error{{ end }}">
+  <label class="govuk-label govuk-label--m" for="name">Name</label>
+  <div id="name-hint" class="govuk-hint">The person's name, as it is shown to them when they are signed in.</div>
+  {{ if $nameError }}
+  <p id="name-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $nameError }}</p>
+  {{ end }}
+  <input class="govuk-input govuk-!-width-two-thirds{{ if $nameError }} govuk-input--error{{ end }}" id="name" name="name" type="text" value="{{ .Name }}" spellcheck="false" autocomplete="off" aria-describedby="name-hint{{ if $nameError }} name-error{{ end }}">
+</div>
+
+{{ if not .RoleFixed }}
+{{ $roleError := .Errors.For "role" }}
+{{ $teamError := .Errors.For "team" }}
+<div class="govuk-form-group{{ if $roleError }} govuk-form-group--error{{ end }}">
+  <fieldset class="govuk-fieldset"{{ if $roleError }} aria-describedby="role-error"{{ end }}>
+    <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">Role</legend>
+    {{ if $roleError }}
+    <p id="role-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $roleError }}</p>
+    {{ end }}
+    <div class="govuk-radios" data-module="govuk-radios">
+      <div class="govuk-radios__item">
+        <input class="govuk-radios__input" id="role" name="role" type="radio" value="member"{{ if eq .Role "member" }} checked{{ end }} aria-describedby="role-member-hint" data-aria-controls="conditional-role">
+        <label class="govuk-label govuk-radios__label" for="role">Member</label>
+        <div id="role-member-hint" class="govuk-hint govuk-radios__hint">Manages the webhooks of one team.</div>
+      </div>
+      <div class="govuk-radios__conditional{{ if ne .Role "member" }} govuk-radios__conditional--hidden{{ end }}" id="conditional-role">
+        <div class="govuk-form-group{{ if $teamError }} govuk-form-group--error{{ end }}">
+          <label class="govuk-label" for="team">Team</label>
+          {{ if $teamError }}
+          <p id="team-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $teamError }}</p>
+          {{ end }}
+          <select class="govuk-select{{ if $teamError }} govuk-select--error{{ end }}" id="team" name="team"{{ if $teamError }} aria-describedby="team-error"{{ end }}>
+            <option value="">Select a team</option>
+            {{ range .Teams }}
+            <option value="{{ .ID }}"{{ if .Selected }} selected{{ end }}>{{ .Name }}</option>
+            {{ end }}
+          </select>
+        </div>
+      </div>
+      <div class="govuk-radios__item">
+        <input class="govuk-radios__input" id="role-2" name="role" type="radio" value="admin"{{ if eq .Role "admin" }} checked{{ end }} aria-describedby="role-admin-hint">
+        <label class="govuk-label govuk-radios__label" for="role-2">Administrator</label>
+        <div id="role-admin-hint" class="govuk-hint govuk-radios__hint">Manages every team's webhooks, and the users, teams, environments and event types. An administrator is not in a team.</div>
+      </div>
+    </div>
+  </fieldset>
+</div>
+{{ end }}
+{{ end }}

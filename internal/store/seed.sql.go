@@ -55,7 +55,7 @@ func (q *Queries) SeedTeam(ctx context.Context, name string) error {
 }
 
 const seedUser = `-- name: SeedUser :exec
-INSERT INTO users (email, display_name, password_hash, role, team_id) VALUES (?, ?, ?, ?, ?)
+INSERT INTO users (email, display_name, password_hash, role, team_id, session_key) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (email) DO NOTHING
 `
 
@@ -65,6 +65,7 @@ type SeedUserParams struct {
 	PasswordHash string
 	Role         string
 	TeamID       sql.NullInt64
+	SessionKey   string
 }
 
 func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) error {
@@ -74,6 +75,7 @@ func (q *Queries) SeedUser(ctx context.Context, arg SeedUserParams) error {
 		arg.PasswordHash,
 		arg.Role,
 		arg.TeamID,
+		arg.SessionKey,
 	)
 	return err
 }

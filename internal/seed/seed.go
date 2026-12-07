@@ -188,6 +188,9 @@ func DemoData(ctx context.Context, db *sql.DB, passwords Passwords, receiver Rec
 		})
 	}
 	for _, user := range users {
+		// The key matters only for a user who is added now. One who is already there
+		// keeps theirs, and stays signed in.
+		user.SessionKey = auth.NewSessionKey()
 		if err := queries.SeedUser(ctx, user); err != nil {
 			return fmt.Errorf("seed user %s: %w", user.Email, err)
 		}

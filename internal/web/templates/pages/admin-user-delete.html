@@ -1,0 +1,59 @@
+{{ define "title" }}{{ if .Page.Refused }}Error: {{ end }}Delete the user {{ .Page.User.Email }}{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/users" class="govuk-back-link">Back to users</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.Refused }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>This user changed while you had this page open, or is the only administrator left, so nothing was deleted.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#user">Check that the user below is the one you want to delete</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ end }}
+
+    <h1 class="govuk-heading-l">Are you sure you want to delete the user {{ .Page.User.Email }}?</h1>
+
+    <dl class="govuk-summary-list" id="user" tabindex="-1">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Email address</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.User.Email }}</dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Name</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.User.Name }}</dd>
+      </div>
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Role</dt>
+        <dd class="govuk-summary-list__value">{{ if .Page.User.IsAdmin }}Administrator{{ else }}Member{{ end }}</dd>
+      </div>
+      {{ if not .Page.User.IsAdmin }}
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Team</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.User.Team }}</dd>
+      </div>
+      {{ end }}
+    </dl>
+
+    <p class="govuk-body">They will be signed out everywhere and will not be able to sign in. What they did stays in the audit log under their email address.</p>
+
+    <form method="post" action="/admin/users/{{ .Page.User.ID }}/delete" novalidate>
+      <input type="hidden" name="email" value="{{ .Page.User.Email }}">
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button" data-prevent-double-click="true">Delete user</button>
+        <a class="govuk-link" href="/admin/users">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

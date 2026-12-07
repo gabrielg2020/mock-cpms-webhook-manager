@@ -35,6 +35,10 @@ var auditActions = []auditAction{
 	{Code: auditTeamCreated, Label: "Added a team"},
 	{Code: auditTeamUpdated, Label: "Changed a team"},
 	{Code: auditTeamDeleted, Label: "Deleted a team"},
+	{Code: auditUserCreated, Label: "Added a user"},
+	{Code: auditUserUpdated, Label: "Changed a user"},
+	{Code: auditUserDeleted, Label: "Deleted a user"},
+	{Code: auditUserPasswordReset, Label: "Reset a password"},
 }
 
 type auditOption struct {
@@ -46,7 +50,8 @@ type auditLogEntry struct {
 	When string
 	// Timestamp is the time as it is stored, for the page's time element.
 	Timestamp string
-	// Who is empty when the account that made the entry has since been deleted.
+	// Who is the email address stored with the entry. It is empty only for an entry
+	// written before addresses were stored, by an account that has since been deleted.
 	Who       string
 	Action    string
 	Subject   string
@@ -112,7 +117,7 @@ func (app *Application) auditLog(w http.ResponseWriter, r *http.Request) {
 		view.Entries = append(view.Entries, auditLogEntry{
 			When:      displayTime(row.CreatedAt),
 			Timestamp: row.CreatedAt,
-			Who:       row.UserEmail.String,
+			Who:       row.UserEmail,
 			Action:    auditActionLabel(row.Action),
 			Subject:   auditSubject(row.Entity, row.Detail),
 			Address:   row.IPAddress.String,
@@ -216,6 +221,12 @@ func auditSubject(entity, detail string) string {
 			return team.Name + ", renamed from " + team.Was
 		}
 		return team.Name
+	case entityUser:
+		var user auditedUser
+		if err := json.Unmarshal([]byte(detail), &user); err != nil || user.Email == "" {
+			return ""
+		}
+		return userSubject(user)
 	default:
 		return ""
 	}

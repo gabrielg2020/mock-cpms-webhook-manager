@@ -1,0 +1,47 @@
+{{ define "title" }}{{ if .Page.Form.Errors.Any }}Error: {{ end }}Add a user{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/users" class="govuk-back-link">Back to users</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "error-summary" .Page.Form.Errors }}
+
+    <h1 class="govuk-heading-l">Add a user</h1>
+
+    <form method="post" action="/admin/users/new" novalidate>
+      {{ $emailError := .Page.Form.Errors.For "email" }}
+      <div class="govuk-form-group{{ if $emailError }} govuk-form-group--error{{ end }}">
+        <label class="govuk-label govuk-label--m" for="email">Email address</label>
+        <div id="email-hint" class="govuk-hint">They sign in with this. It cannot be changed afterwards.</div>
+        {{ if $emailError }}
+        <p id="email-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $emailError }}</p>
+        {{ end }}
+        <input class="govuk-input{{ if $emailError }} govuk-input--error{{ end }}" id="email" name="email" type="email" value="{{ .Page.Form.Email }}" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="email-hint{{ if $emailError }} email-error{{ end }}">
+      </div>
+
+      {{ template "user-fields" .Page.Form }}
+
+      {{ $passwordError := .Page.Form.Errors.For "password" }}
+      <div class="govuk-form-group{{ if $passwordError }} govuk-form-group--error{{ end }} govuk-password-input" data-module="govuk-password-input">
+        <label class="govuk-label govuk-label--m" for="password">Temporary password</label>
+        <div id="password-hint" class="govuk-hint">Use at least 12 characters. They must change it when they first sign in. Give it to them in a way nobody else will see.</div>
+        {{ if $passwordError }}
+        <p id="password-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $passwordError }}</p>
+        {{ end }}
+        <div class="govuk-input__wrapper govuk-password-input__wrapper">
+          <input class="govuk-input govuk-password-input__input govuk-js-password-input-input{{ if $passwordError }} govuk-input--error{{ end }}" id="password" name="password" type="password" spellcheck="false" autocomplete="new-password" autocapitalize="none" aria-describedby="password-hint{{ if $passwordError }} password-error{{ end }}">
+          <button type="button" class="govuk-button govuk-button--secondary govuk-password-input__toggle govuk-js-password-input-toggle" data-module="govuk-button" aria-controls="password" aria-label="Show password" hidden>Show</button>
+        </div>
+      </div>
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Add user</button>
+        <a class="govuk-link" href="/admin/users">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}

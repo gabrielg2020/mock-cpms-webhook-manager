@@ -1,0 +1,60 @@
+{{ define "title" }}Users{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin" class="govuk-back-link">Back to administration</a>
+{{ end }}
+
+{{ define "content" }}
+{{ if .Page.Notice }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "notification-banner" .Page.Notice }}
+  </div>
+</div>
+{{ end }}
+
+<h1 class="govuk-heading-l">Users</h1>
+
+<p class="govuk-body">The people who can sign in. A member manages the webhooks of one team, and an administrator manages everything. Nobody can register themselves.</p>
+
+<a href="/admin/users/new" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Add a user</a>
+
+<div class="app-table-scroll" role="region" aria-label="Users" tabindex="0">
+<table class="govuk-table">
+  <caption class="govuk-table__caption govuk-visually-hidden">Users</caption>
+  <thead class="govuk-table__head">
+    <tr class="govuk-table__row">
+      <th scope="col" class="govuk-table__header">Email address</th>
+      <th scope="col" class="govuk-table__header">Name</th>
+      <th scope="col" class="govuk-table__header">Role</th>
+      <th scope="col" class="govuk-table__header">Team</th>
+      <th scope="col" class="govuk-table__header">Status</th>
+      <th scope="col" class="govuk-table__header"><span class="govuk-visually-hidden">Actions</span></th>
+    </tr>
+  </thead>
+  <tbody class="govuk-table__body">
+    {{ range .Page.Users }}
+    <tr class="govuk-table__row">
+      <th scope="row" class="govuk-table__header">{{ .Email }}{{ if .Own }} (you){{ end }}</th>
+      <td class="govuk-table__cell">{{ .Name }}</td>
+      <td class="govuk-table__cell">{{ if .IsAdmin }}Administrator{{ else }}Member{{ end }}</td>
+      <td class="govuk-table__cell">{{ .Team }}</td>
+      <td class="govuk-table__cell">
+        {{ if .Locked }}<strong class="govuk-tag govuk-tag--red">Locked</strong>{{ end }}
+        {{ if .MustChangePassword }}<strong class="govuk-tag govuk-tag--yellow">Must change password</strong>{{ end }}
+      </td>
+      <td class="govuk-table__cell">
+        <a class="govuk-link" href="/admin/users/{{ .ID }}/edit">Change<span class="govuk-visually-hidden"> {{ .Email }}</span></a>
+        {{ if .MayResetPassword }}
+        <a class="govuk-link govuk-!-margin-left-2" href="/admin/users/{{ .ID }}/reset-password">Reset password<span class="govuk-visually-hidden"> of {{ .Email }}</span></a>
+        {{ end }}
+        {{ if .MayDelete }}
+        <a class="govuk-link govuk-!-margin-left-2" href="/admin/users/{{ .ID }}/delete">Delete<span class="govuk-visually-hidden"> {{ .Email }}</span></a>
+        {{ end }}
+      </td>
+    </tr>
+    {{ end }}
+  </tbody>
+</table>
+</div>
+{{ end }}

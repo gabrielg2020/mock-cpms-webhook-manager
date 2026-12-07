@@ -15,6 +15,8 @@ const (
 	sessionIdleTimeout = 30 * time.Minute
 	sessionLifetime    = 8 * time.Hour
 	sessionUserID      = "userID"
+	// sessionUserKey holds the key the user had when the session was signed in.
+	sessionUserKey = "userKey"
 	// sessionNotice holds one success message, set by the request that made a change
 	// and shown, then removed, by the page the user is sent to next.
 	sessionNotice = "notice"
@@ -46,6 +48,7 @@ func newSessionManager(sessionStore scs.Store, secure bool, onError func(http.Re
 
 type currentUser struct {
 	ID          int64
+	Email       string
 	DisplayName string
 	TeamName    string
 	Subject     authz.Subject
@@ -73,16 +76,20 @@ func (app *Application) loadUser(next http.Handler) http.Handler {
 		}
 
 		row, err := app.queries.GetSignedInUser(r.Context(), userID)
-		if errors.Is(err, sql.ErrNoRows) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			app.serverError(w, r, err)
+			return
+		}
+		// The session's key is no longer the user's once their password has changed. It is
+		// not the user's either when the session's user was deleted and the ID given to
+		// someone added since, which the database does. In both cases, and when there is
+		// no such user at all, the session is nobody's and is ended.
+		if errors.Is(err, sql.ErrNoRows) || app.sessions.GetString(r.Context(), sessionUserKey) != row.SessionKey {
 			if err := app.sessions.Destroy(r.Context()); err != nil {
 				app.serverError(w, r, err)
 				return
 			}
 			next.ServeHTTP(w, r)
-			return
-		}
-		if err != nil {
-			app.serverError(w, r, err)
 			return
 		}
 
@@ -92,6 +99,7 @@ func (app *Application) loadUser(next http.Handler) http.Handler {
 
 		user := currentUser{
 			ID:          row.ID,
+			Email:       row.Email,
 			DisplayName: row.DisplayName,
 			TeamName:    row.TeamName.String,
 			Subject:     authz.Subject{UserID: row.ID, Role: authz.Role(row.Role), TeamID: row.TeamID.Int64},

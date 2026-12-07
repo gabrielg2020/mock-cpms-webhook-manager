@@ -133,6 +133,12 @@ func TestMigrateUpgradesADatabaseThatAlreadyHasData(t *testing.T) {
 		`INSERT INTO event_types (id, code, description) VALUES (1, 'payment.succeeded', 'A payment was taken')`,
 		`INSERT INTO webhooks (id, team_id, environment_id, url, secret_ciphertext, secret_last4) VALUES (1, 1, 1, 'https://example.com/hook', x'00', '0000')`,
 		`INSERT INTO webhook_events (webhook_id, event_type_id) VALUES (1, 1)`,
+		`INSERT INTO users (id, email, display_name, password_hash, role) VALUES (1, 'admin@example.com', 'Admin', 'admin-hash', 'admin')`,
+		`INSERT INTO users (id, email, display_name, password_hash, role, team_id, failed_logins, locked_until)
+		 VALUES (2, 'member@example.com', 'Member', 'member-hash', 'member', 1, 3, '2026-11-15T12:15:00Z')`,
+		`INSERT INTO audit_log (id, user_id, action, entity, entity_id, detail) VALUES (1, 2, 'webhook.secret_viewed', 'webhook', 1, '{"team":"MOT","environment":"prod"}')`,
+		`INSERT INTO audit_log (id, user_id, action, entity, entity_id, detail) VALUES (2, 1, 'team.created', 'team', 1, '{"team":"MOT"}')`,
+		`INSERT INTO audit_log (id, user_id, action, entity) VALUES (3, NULL, 'webhook.deleted', 'webhook')`,
 	}
 	for _, fixture := range fixtures {
 		if _, err := db.ExecContext(ctx, fixture); err != nil {
@@ -177,6 +183,124 @@ func TestMigrateUpgradesADatabaseThatAlreadyHasData(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO teams (name) VALUES ('mot')`); err == nil {
 		t.Error("after migrating, two teams can have names that differ only in their capitals")
+	}
+
+	// A session made before the migration holds no key, so the users it could belong to
+	// are left with an empty one and stay signed in.
+	const keptAsItWas = `
+		SELECT count(*) FROM users
+		WHERE version = 1 AND must_change_password = 0 AND session_key = ''
+		  AND (
+		    (id = 1 AND email = 'admin@example.com' AND display_name = 'Admin' AND password_hash = 'admin-hash' AND role = 'admin'
+		     AND team_id IS NULL AND failed_logins = 0 AND locked_until IS NULL)
+		    OR (id = 2 AND email = 'member@example.com' AND display_name = 'Member' AND password_hash = 'member-hash' AND role = 'member'
+		     AND team_id = 1 AND failed_logins = 3 AND locked_until = '2026-11-15T12:15:00Z')
+		  )`
+	if countRows(t, db, keptAsItWas) != 2 {
+		t.Error("the users were not kept as they were, at version 1, with no need to change a password and an empty key")
+	}
+	const givenItsUsersAddress = `
+		SELECT count(*) FROM audit_log
+		WHERE (id = 1 AND user_id = 2 AND user_email = 'member@example.com')
+		   OR (id = 2 AND user_id = 1 AND user_email = 'admin@example.com')
+		   OR (id = 3 AND user_id IS NULL AND user_email IS NULL)`
+	if countRows(t, db, givenItsUsersAddress) != 3 {
+		t.Error("the audit entries were not each given the email address of the user who made them")
+	}
+	if countRows(t, db, "SELECT count(*) FROM audit_log WHERE action IN ('webhook.secret_viewed', 'team.created', 'webhook.deleted') AND entity IN ('webhook', 'team')") != 3 {
+		t.Error("the audit entries were not otherwise kept as they were")
+	}
+
+	// A user added without a key, as the previous version of the app adds one, is given
+	// a key of their own. One added with a key keeps it.
+	const addedTheOldWay = `
+		INSERT INTO users (email, display_name, password_hash, role, team_id)
+		VALUES ('first@example.com', 'First', 'hash', 'member', 1), ('second@example.com', 'Second', 'hash', 'member', 1)`
+	if _, err := db.ExecContext(ctx, addedTheOldWay); err != nil {
+		t.Fatalf("add users the way the previous version does: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO users (email, display_name, password_hash, role, session_key) VALUES ('third@example.com', 'Third', 'hash', 'admin', 'a-key-it-came-with')`); err != nil {
+		t.Fatalf("add a user with a key: %v", err)
+	}
+	if countRows(t, db, "SELECT count(*) FROM users WHERE email IN ('first@example.com', 'second@example.com') AND length(session_key) = 32 AND version = 1 AND must_change_password = 0") != 2 {
+		t.Error("a user added without a key was not given one of 32 characters, or does not start at version 1 with no need to change a password")
+	}
+	if countRows(t, db, "SELECT count(DISTINCT session_key) FROM users") != 4 {
+		t.Error("two users added without a key were given the same one, or the empty one")
+	}
+	if countRows(t, db, "SELECT count(*) FROM users WHERE email = 'third@example.com' AND session_key = 'a-key-it-came-with'") != 1 {
+		t.Error("a user added with a key did not keep it")
+	}
+	if countRows(t, db, "SELECT count(*) FROM users WHERE id IN (1, 2) AND session_key = ''") != 2 {
+		t.Error("adding a user changed the key of one who was already there")
+	}
+}
+
+// The deploy goes back to the previous version of the app when the new one fails to
+// start, and by then the database has been migrated. These are that version's own
+// statements for the two tables the newest migration changes, with only their line breaks
+// changed: each names the columns it wants, so the new columns are not in its way.
+func TestThePreviousVersionOfTheAppStillWorksOnAMigratedDatabase(t *testing.T) {
+	db := openMigratedDatabase(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO teams (id, name) VALUES (1, 'MOT')`); err != nil {
+		t.Fatalf("insert a team: %v", err)
+	}
+
+	const seedUser = `INSERT INTO users (email, display_name, password_hash, role, team_id) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (email) DO NOTHING`
+	if _, err := db.ExecContext(ctx, seedUser, "member@example.com", "Demo Member", "hash", "member", 1); err != nil {
+		t.Fatalf("its seed could not add a user: %v", err)
+	}
+
+	const getUserByEmail = `SELECT id, email, display_name, password_hash, role, team_id, failed_logins, locked_until, created_at FROM users WHERE email = ?`
+	var (
+		id, failedLogins                            int64
+		email, displayName, hash, role, createdAt   string
+		teamID                                      sql.NullInt64
+		lockedUntil, teamName, userEmail, requestID sql.NullString
+	)
+	found := db.QueryRowContext(ctx, getUserByEmail, "MEMBER@example.com")
+	if err := found.Scan(&id, &email, &displayName, &hash, &role, &teamID, &failedLogins, &lockedUntil, &createdAt); err != nil {
+		t.Fatalf("its sign-in could not find the user: %v", err)
+	}
+
+	const getSignedInUser = `SELECT users.id, users.display_name, users.role, users.team_id, teams.name AS team_name
+FROM users LEFT JOIN teams ON teams.id = users.team_id WHERE users.id = ?`
+	if err := db.QueryRowContext(ctx, getSignedInUser, id).Scan(&id, &displayName, &role, &teamID, &teamName); err != nil || teamName.String != "MOT" {
+		t.Fatalf("it could not load the signed-in user (error %v)", err)
+	}
+
+	for name, statement := range map[string]string{
+		"count a failed sign-in": `UPDATE users SET failed_logins = failed_logins + 1 WHERE id = ? RETURNING failed_logins`,
+		"clear the count":        `UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?`,
+	} {
+		if _, err := db.ExecContext(ctx, statement, id); err != nil {
+			t.Errorf("it could not %s: %v", name, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE users SET locked_until = ?, failed_logins = 0 WHERE id = ?`, "2026-11-15T12:15:00Z", id); err != nil {
+		t.Errorf("it could not lock the account: %v", err)
+	}
+
+	const addAuditEntry = `INSERT INTO audit_log (user_id, action, entity, entity_id, detail, ip_address, request_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)`
+	if _, err := db.ExecContext(ctx, addAuditEntry, id, "webhook.secret_viewed", "webhook", 1, `{"team":"MOT","environment":"dev01"}`, "192.0.2.1", "request-1"); err != nil {
+		t.Fatalf("it could not add an audit entry: %v", err)
+	}
+	const listAuditEntries = `SELECT audit_log.request_id, users.email AS user_email
+FROM audit_log LEFT JOIN users ON users.id = audit_log.user_id ORDER BY audit_log.id DESC LIMIT 50 OFFSET 0`
+	if err := db.QueryRowContext(ctx, listAuditEntries).Scan(&requestID, &userEmail); err != nil || userEmail.String != "member@example.com" {
+		t.Fatalf("its audit log could not say who made the entry (error %v)", err)
+	}
+
+	// What it wrote is something the newest version can use: a key for the user it
+	// added, and an entry with no address of its own, which is read from the user.
+	if countRows(t, db, "SELECT count(*) FROM users WHERE id = ? AND length(session_key) = 32 AND version = 1 AND must_change_password = 0", id) != 1 {
+		t.Error("the user it added has no key, or is not at version 1 with no need to change a password")
+	}
+	if countRows(t, db, "SELECT count(*) FROM audit_log WHERE user_id = ? AND user_email IS NULL", id) != 1 {
+		t.Error("the entry it added was given an address it did not send")
 	}
 }
 
@@ -295,6 +419,14 @@ func TestSchemaEnforcesBusinessRules(t *testing.T) {
 		{
 			name:      "audit detail must be valid JSON",
 			statement: `INSERT INTO audit_log (action, entity, detail) VALUES ('update', 'webhook', 'not json')`,
+		},
+		{
+			name:      "whether a user must change their password is yes or no",
+			statement: `UPDATE users SET must_change_password = 2 WHERE email = 'member@example.com'`,
+		},
+		{
+			name:      "a member cannot be left without a team",
+			statement: `UPDATE users SET team_id = NULL WHERE email = 'member@example.com'`,
 		},
 		{
 			name:      "strict tables reject values of the wrong type",

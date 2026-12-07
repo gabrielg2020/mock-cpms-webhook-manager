@@ -28,6 +28,11 @@ const (
 	auditTeamCreated = "team.created"
 	auditTeamUpdated = "team.updated"
 	auditTeamDeleted = "team.deleted"
+
+	auditUserCreated       = "user.created"
+	auditUserUpdated       = "user.updated"
+	auditUserDeleted       = "user.deleted"
+	auditUserPasswordReset = "user.password_reset"
 )
 
 // What an audit entry can be about.
@@ -36,6 +41,7 @@ const (
 	entityEnvironment = "environment"
 	entityEventType   = "event_type"
 	entityTeam        = "team"
+	entityUser        = "user"
 )
 
 // inTransaction runs change with queries that share one transaction. Everything change
@@ -85,6 +91,17 @@ type auditedTeam struct {
 	Was  string `json:"was,omitempty"`
 }
 
+// auditedUser names a user in the audit log by their email address, which never changes.
+// The name, role and team are what the user had after the action, and Was is what they
+// had before a change. An entry about a password holds only the email address.
+type auditedUser struct {
+	Email string       `json:"user,omitempty"`
+	Name  string       `json:"name,omitempty"`
+	Role  string       `json:"role,omitempty"`
+	Team  string       `json:"team,omitempty"`
+	Was   *auditedUser `json:"was,omitempty"`
+}
+
 func auditEntry(r *http.Request, user currentUser, action string, webhook auditedWebhook) store.AddAuditEntryParams {
 	return auditRecord(r, user, action, entityWebhook, webhook.ID, webhook)
 }
@@ -97,7 +114,10 @@ func auditRecord(r *http.Request, user currentUser, action, entity string, entit
 	encoded, _ := json.Marshal(detail)
 
 	entry := store.AddAuditEntryParams{
-		UserID:    sql.NullInt64{Int64: user.ID, Valid: true},
+		UserID: sql.NullInt64{Int64: user.ID, Valid: true},
+		// The address is stored as well as the ID, so the entry still says who did it
+		// after that user has been deleted.
+		UserEmail: sql.NullString{String: user.Email, Valid: true},
 		Action:    action,
 		Entity:    entity,
 		EntityID:  sql.NullInt64{Int64: entityID, Valid: true},

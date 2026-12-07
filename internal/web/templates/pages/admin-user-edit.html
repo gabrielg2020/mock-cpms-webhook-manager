@@ -1,0 +1,50 @@
+{{ define "title" }}{{ if or .Page.Form.Errors.Any .Page.Conflict }}Error: {{ end }}Change the user {{ .Page.User.Email }}{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin/users" class="govuk-back-link">Back to users</a>
+{{ end }}
+
+{{ define "content" }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ if .Page.Conflict }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>This user changed while you had this page open, or the change would have left no administrator, so your changes were not saved.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#name">Check the details below, which are now up to date, then make your changes again</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ else }}
+    {{ template "error-summary" .Page.Form.Errors }}
+    {{ end }}
+
+    <span class="govuk-caption-l">{{ .Page.User.Email }}</span>
+    <h1 class="govuk-heading-l">Change user</h1>
+
+    <p class="govuk-body">A user's email address cannot be changed. A change to their role or team applies the next time they open a page, without their signing in again.</p>
+
+    <form method="post" action="/admin/users/{{ .Page.User.ID }}/edit" novalidate>
+      <input type="hidden" name="email" value="{{ .Page.User.Email }}">
+      <input type="hidden" name="version" value="{{ .Page.Version }}">
+
+      {{ template "user-fields" .Page.Form }}
+
+      {{ if .Page.Form.RoleFixed }}
+      <h2 class="govuk-heading-m">Role</h2>
+      <p class="govuk-body">{{ if .Page.User.IsAdmin }}Administrator{{ else }}Member{{ end }}</p>
+      <div class="govuk-inset-text">This is your own account. You cannot change your own role: another administrator has to.</div>
+      {{ end }}
+
+      <div class="govuk-button-group">
+        <button type="submit" class="govuk-button" data-module="govuk-button" data-prevent-double-click="true">Save changes</button>
+        <a class="govuk-link" href="/admin/users">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{ end }}
