@@ -28,6 +28,7 @@ resource "aws_instance" "app" {
     image_tag_parameter               = aws_ssm_parameter.image_tag.name
     seed_admin_password_parameter     = aws_ssm_parameter.seed_admin_password.name
     seed_member_password_parameter    = aws_ssm_parameter.seed_member_password.name
+    seed_member2_password_parameter   = aws_ssm_parameter.seed_member2_password.name
     secret_encryption_key_parameter   = aws_ssm_parameter.secret_encryption_key.name
     receiver_signing_secret_parameter = aws_ssm_parameter.receiver_signing_secret.name
     log_group                         = aws_cloudwatch_log_group.app.name

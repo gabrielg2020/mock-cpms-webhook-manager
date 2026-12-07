@@ -35,12 +35,13 @@ read_secret() {
 }
 SEED_ADMIN_PASSWORD=$(read_secret "${seed_admin_password_parameter}")
 SEED_MEMBER_PASSWORD=$(read_secret "${seed_member_password_parameter}")
+SEED_MEMBER2_PASSWORD=$(read_secret "${seed_member2_password_parameter}")
 SECRET_ENCRYPTION_KEY=$(read_secret "${secret_encryption_key_parameter}")
 # One secret, under the name each program reads it by: the demo receiver checks signatures
 # with it, and the app seals it into the seeded webhook that points at the receiver.
 RECEIVER_SIGNING_SECRET=$(read_secret "${receiver_signing_secret_parameter}")
 SEED_RECEIVER_SECRET="$${RECEIVER_SIGNING_SECRET}"
-export SEED_ADMIN_PASSWORD SEED_MEMBER_PASSWORD SECRET_ENCRYPTION_KEY RECEIVER_SIGNING_SECRET SEED_RECEIVER_SECRET
+export SEED_ADMIN_PASSWORD SEED_MEMBER_PASSWORD SEED_MEMBER2_PASSWORD SECRET_ENCRYPTION_KEY RECEIVER_SIGNING_SECRET SEED_RECEIVER_SECRET
 
 wait_until_healthy() {
   for attempt in $(seq 1 15); do
@@ -64,7 +65,7 @@ docker run --detach --name app --network web --restart unless-stopped \
   --env APP_ENV=production \
   --env DATABASE_PATH=/data/app.db \
   --env SEED_DEMO_DATA=true \
-  --env SEED_ADMIN_PASSWORD --env SEED_MEMBER_PASSWORD --env SECRET_ENCRYPTION_KEY \
+  --env SEED_ADMIN_PASSWORD --env SEED_MEMBER_PASSWORD --env SEED_MEMBER2_PASSWORD --env SECRET_ENCRYPTION_KEY \
   --env SEED_RECEIVER_URL="https://${receiver_domain}/events" --env SEED_RECEIVER_SECRET \
   --volume /var/lib/app-data:/data \
   --log-driver awslogs --log-opt awslogs-region="${region}" \
