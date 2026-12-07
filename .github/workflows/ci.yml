@@ -88,6 +88,14 @@ jobs:
           name: coverage
           path: coverage.out
 
+      - name: Fuzz the destination URL and address checks
+        run: |
+          # The tests above ran each target on its saved inputs. This makes up new inputs for
+          # 30 seconds a target, without the race detector, which would leave time for far
+          # fewer of them. go test fuzzes one target of one package at a time.
+          go test -run='^$' -fuzz='^FuzzParseDestination$' -fuzztime=30s ./internal/webhook/
+          go test -run='^$' -fuzz='^FuzzIsPublicAddress$' -fuzztime=30s ./internal/webhook/
+
   vulncheck:
     name: Vulnerability check
     runs-on: ubuntu-latest
