@@ -30,6 +30,7 @@
 
     <form method="post" action="/admin/teams/{{ .Page.Team.ID }}/edit" novalidate>
       <input type="hidden" name="version" value="{{ .Page.Version }}">
+      <input type="hidden" name="name_was" value="{{ .Page.Team.Name }}">
 
       {{ template "team-fields" .Page.Form }}
 

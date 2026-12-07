@@ -52,9 +52,14 @@ func teamRequest() url.Values {
 	return url.Values{"name": {"Driver Services"}}
 }
 
-// teamChange is a form that renames a team.
+// teamChange is a form that renames the team the seed does not have.
 func teamChange(version int) url.Values {
-	return url.Values{"version": {strconv.Itoa(version)}, "name": {"Enforcement"}}
+	return teamChangeFrom(emptyTeam, version)
+}
+
+// teamChangeFrom is the same form, drawn from another team.
+func teamChangeFrom(nameWas string, version int) url.Values {
+	return url.Values{"version": {strconv.Itoa(version)}, "name_was": {nameWas}, "name": {"Enforcement"}}
 }
 
 // teamDeletion is what the confirmation page for a team sends back.
@@ -350,13 +355,14 @@ func TestEditPageShowsTheTeamAsItIs(t *testing.T) {
 		t.Fatalf("status = %d, want 200", response.Code)
 	}
 	for what, want := range map[string]string{
-		"which team":           `<span class="govuk-caption-l">Theory Test team</span>`,
-		"where it posts to":    `<form method="post" action="` + path + `/edit"`,
-		"the version":          `<input type="hidden" name="version" value="1">`,
-		"the name":             `name="name" type="text" value="Theory Test"`,
-		"the heading":          "Change team</h1>",
-		"what a rename does":   "Everyone sees the new name straight away.",
-		"what it leaves alone": "Entries already in the audit log keep the name the team had when they were made.",
+		"which team":             `<span class="govuk-caption-l">Theory Test team</span>`,
+		"where it posts to":      `<form method="post" action="` + path + `/edit"`,
+		"the version":            `<input type="hidden" name="version" value="1">`,
+		"what it was drawn from": `<input type="hidden" name="name_was" value="Theory Test">`,
+		"the name":               `name="name" type="text" value="Theory Test"`,
+		"the heading":            "Change team</h1>",
+		"what a rename does":     "Everyone sees the new name straight away.",
+		"what it leaves alone":   "Entries already in the audit log keep the name the team had when they were made.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page does not show %s", what)
@@ -376,7 +382,7 @@ func TestAnAdminRenamesATeam(t *testing.T) {
 	member := signIn(t, routes, seed.MemberEmail, testMemberPassword)
 	id := teamID(t, db, memberTeam)
 
-	response := send(t, routes, http.MethodPost, teamPath(t, db, memberTeam)+"/edit", teamChange(1), admin)
+	response := send(t, routes, http.MethodPost, teamPath(t, db, memberTeam)+"/edit", teamChangeFrom(memberTeam, 1), admin)
 
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != teamsPath {
 		t.Fatalf("status = %d to %q, want 303 to %s", response.Code, response.Header().Get("Location"), teamsPath)
@@ -439,7 +445,10 @@ func TestChangingATeamWithoutTakingAnotherTeamsName(t *testing.T) {
 			routes := app.Routes()
 			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
 
-			response := send(t, routes, http.MethodPost, teamPath(t, db, memberTeam)+"/edit", url.Values{"version": {"1"}, "name": {testCase.name}}, admin)
+			form := teamChangeFrom(memberTeam, 1)
+			form.Set("name", testCase.name)
+
+			response := send(t, routes, http.MethodPost, teamPath(t, db, memberTeam)+"/edit", form, admin)
 
 			if response.Code != http.StatusSeeOther {
 				t.Fatalf("status = %d, want 303", response.Code)
@@ -473,7 +482,7 @@ func TestChangingATeamReportsWhatIsWrong(t *testing.T) {
 
 	for name, testCase := range testCases {
 		t.Run(name, func(t *testing.T) {
-			form := teamChange(1)
+			form := teamChangeFrom(memberTeam, 1)
 			form["name"] = testCase.value
 
 			response := send(t, routes, http.MethodPost, path+"/edit", form, admin)
@@ -488,8 +497,8 @@ func TestChangingATeamReportsWhatIsWrong(t *testing.T) {
 			if !strings.Contains(body, "<title>Error: Change the MOT team") || !strings.Contains(body, `<span class="govuk-caption-l">MOT team</span>`) {
 				t.Error("the page does not say which team, with a title that starts with Error")
 			}
-			if !strings.Contains(body, `<input type="hidden" name="version" value="1">`) {
-				t.Error("the form lost the version it was drawn from")
+			if !strings.Contains(body, `<input type="hidden" name="version" value="1">`) || !strings.Contains(body, `<input type="hidden" name="name_was" value="MOT">`) {
+				t.Error("the form lost the version or the team it was drawn from")
 			}
 			if strings.Contains(body, "<b>MOT</b>") {
 				t.Error("the form shows what was typed without escaping it")
@@ -508,7 +517,7 @@ func TestChangingATeamToANameThatIsTaken(t *testing.T) {
 	path := teamPath(t, db, memberTeam)
 
 	for _, taken := range []string{"Theory Test", "theory test", "THEORY  TEST"} {
-		form := teamChange(1)
+		form := teamChangeFrom(memberTeam, 1)
 		form.Set("name", taken)
 		shown := strings.Join(strings.Fields(taken), " ")
 
@@ -539,7 +548,7 @@ func TestChangingATeamSomeoneElseHasChanged(t *testing.T) {
 	execute(t, db, "UPDATE teams SET name = 'Vehicle Testing', version = version + 1 WHERE name = 'MOT'")
 	const theirs = "Vehicle Testing v2, Theory Test v1"
 
-	response := send(t, routes, http.MethodPost, path+"/edit", teamChange(1), admin)
+	response := send(t, routes, http.MethodPost, path+"/edit", teamChangeFrom(memberTeam, 1), admin)
 	body := response.Body.String()
 
 	if response.Code != http.StatusConflict {
@@ -551,6 +560,9 @@ func TestChangingATeamSomeoneElseHasChanged(t *testing.T) {
 	if !strings.Contains(body, `name="name" type="text" value="Vehicle Testing"`) || !strings.Contains(body, `<input type="hidden" name="version" value="2">`) {
 		t.Error("the form does not show the other person's name for the team, at its new version")
 	}
+	if !strings.Contains(body, `<input type="hidden" name="name_was" value="Vehicle Testing">`) {
+		t.Error("the form does not say it was drawn from the team under its new name")
+	}
 	if strings.Contains(body, "Enforcement") {
 		t.Error("the form kept what was typed beside the other person's version")
 	}
@@ -559,7 +571,7 @@ func TestChangingATeamSomeoneElseHasChanged(t *testing.T) {
 	}
 
 	// Having seen the new version, the administrator can make their change again.
-	if response := send(t, routes, http.MethodPost, path+"/edit", teamChange(2), admin); response.Code != http.StatusSeeOther {
+	if response := send(t, routes, http.MethodPost, path+"/edit", teamChangeFrom("Vehicle Testing", 2), admin); response.Code != http.StatusSeeOther {
 		t.Fatalf("the second attempt: status = %d, want 303", response.Code)
 	}
 	if got := teamRows(t, db); got != "Enforcement v3, Theory Test v1" {
@@ -567,6 +579,81 @@ func TestChangingATeamSomeoneElseHasChanged(t *testing.T) {
 	}
 	if entry := newestAuditEntry(t, db); entry.detail != `{"team":"Enforcement","was":"Vehicle Testing"}` {
 		t.Errorf("audit detail = %s, want the name the team had just before", entry.detail)
+	}
+}
+
+// The form was drawn from one team and arrives at the address of another. Its version
+// matches, because every team starts at version 1, so without the name it was drawn from,
+// the new name typed for one team would be given to another.
+func TestChangingATeamThatIsNotTheOneTheFormWasDrawnFrom(t *testing.T) {
+	const replaced = "DELETE FROM teams WHERE name = 'Vehicle Testing'; INSERT INTO teams (name) VALUES ('Licensing')"
+	testCases := map[string]struct {
+		// meanwhile is what another administrator did after the form was drawn.
+		meanwhile string
+		nameWas   []string
+		nowCalled string
+	}{
+		"it was deleted and its ID given to a new team":      {meanwhile: replaced, nameWas: []string{emptyTeam}, nowCalled: "Licensing"},
+		"the form does not say which team it was drawn from": {nameWas: nil, nowCalled: emptyTeam},
+		"the form says so with other capitals":               {nameWas: []string{"vehicle testing"}, nowCalled: emptyTeam},
+		"the form was drawn from a team at another address":  {nameWas: []string{memberTeam}, nowCalled: emptyTeam},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			app, db, logs := newWebhookApplication(t)
+			routes := app.Routes()
+			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+			path := addEmptyTeam(t, db)
+			if testCase.meanwhile != "" {
+				execute(t, db, testCase.meanwhile)
+			}
+			if teamPath(t, db, testCase.nowCalled) != path {
+				t.Fatalf("the team now called %s is not at the address the form was drawn for", testCase.nowCalled)
+			}
+			before := teamRows(t, db)
+			form := teamChange(1)
+			form["name_was"] = testCase.nameWas
+
+			response := send(t, routes, http.MethodPost, path+"/edit", form, admin)
+			body := response.Body.String()
+
+			if response.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409", response.Code)
+			}
+			for what, want := range map[string]string{
+				"that nothing was saved": "Someone else changed this team while you had this page open, so your changes were not saved.",
+				"the team that is there": `<span class="govuk-caption-l">` + testCase.nowCalled + ` team</span>`,
+				"its name":               `name="name" type="text" value="` + testCase.nowCalled + `"`,
+				"a form that names it":   `<input type="hidden" name="name_was" value="` + testCase.nowCalled + `">`,
+				"its version":            `<input type="hidden" name="version" value="1">`,
+				"a title that says so":   "<title>Error: Change the " + testCase.nowCalled + " team",
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the page does not show %s", what)
+				}
+			}
+			if strings.Contains(body, "Enforcement") {
+				t.Error("the form kept what was typed for another team")
+			}
+
+			// What was typed is not looked at, so a mistake in it is not what the page reports.
+			form.Set("name", "")
+			if mistyped := send(t, routes, http.MethodPost, path+"/edit", form, admin); mistyped.Code != http.StatusConflict {
+				t.Errorf("with no name: status = %d, want 409", mistyped.Code)
+			}
+			if teamRows(t, db) != before || count(t, db, "SELECT COUNT(*) FROM audit_log") != 0 || len(logLines(t, logs, "team changed")) != 0 {
+				t.Error("the team at that address was changed, or a change was recorded")
+			}
+
+			// Having seen which team it is, the administrator can rename that one.
+			if again := send(t, routes, http.MethodPost, path+"/edit", teamChangeFrom(testCase.nowCalled, 1), admin); again.Code != http.StatusSeeOther {
+				t.Errorf("the second attempt: status = %d, want 303", again.Code)
+			}
+			if got := teamRows(t, db); got != seededTeams+", Enforcement v2" {
+				t.Errorf("after the second attempt: %q", got)
+			}
+		})
 	}
 }
 
@@ -578,7 +665,7 @@ func TestChangingATeamWithoutAUsableVersion(t *testing.T) {
 
 	for name, version := range map[string][]string{"none": nil, "empty": {""}, "letters": {"abc"}, "zero": {"0"}, "a later one": {"2"}} {
 		t.Run(name, func(t *testing.T) {
-			form := teamChange(1)
+			form := teamChangeFrom(memberTeam, 1)
 			form["version"] = version
 
 			response := send(t, routes, http.MethodPost, path+"/edit", form, admin)
@@ -906,7 +993,7 @@ func TestAMemberCannotManageTeams(t *testing.T) {
 		{http.MethodGet, path + "/delete", nil},
 		{http.MethodPost, path + "/delete", teamDeletion(emptyTeam)},
 		{http.MethodGet, own + "/edit", nil},
-		{http.MethodPost, own + "/edit", teamChange(1)},
+		{http.MethodPost, own + "/edit", teamChangeFrom(memberTeam, 1)},
 	}
 	for _, attempt := range attempts {
 		response := send(t, routes, attempt.method, attempt.target, attempt.form, member)
@@ -1070,6 +1157,7 @@ func TestATeamThatWasChangedAndThenDeleted(t *testing.T) {
 		form url.Values
 	}{
 		"changing from a form that is out of date": {team: emptyTeam, page: "/edit", form: teamChange(7)},
+		"changing from a form drawn from another":  {team: emptyTeam, page: "/edit", form: teamChangeFrom(memberTeam, 1)},
 		"deleting a team the form did not name":    {team: emptyTeam, page: "/delete", form: teamDeletion("Enforcement")},
 		// MOT has a member and webhooks, so the statement refuses and the page is drawn again.
 		"deleting a team that is in use": {team: memberTeam, page: "/delete", form: teamDeletion(memberTeam)},
@@ -1224,7 +1312,7 @@ func TestTeamPagesEscapeWhatTheyShow(t *testing.T) {
 		"a form sent back":     send(t, routes, http.MethodPost, teamsPath+"/new", url.Values{"name": {name}}, admin).Body.String(),
 		"the add webhook page": send(t, routes, http.MethodGet, "/webhooks/new", nil, admin).Body.String(),
 	}
-	if renamed := send(t, routes, http.MethodPost, path+"/edit", teamChange(1), admin); renamed.Code != http.StatusSeeOther {
+	if renamed := send(t, routes, http.MethodPost, path+"/edit", teamChangeFrom(name, 1), admin); renamed.Code != http.StatusSeeOther {
 		t.Fatalf("rename the team: status = %d, want 303", renamed.Code)
 	}
 	pages["the audit log"] = send(t, routes, http.MethodGet, auditPath, nil, admin).Body.String()
@@ -1262,9 +1350,9 @@ func TestAuditLogDescribesChangesToTeams(t *testing.T) {
 	viewedBefore := send(t, routes, http.MethodGet, secret, nil, admin)
 	added := send(t, routes, http.MethodPost, teamsPath+"/new", teamRequest(), admin)
 	path := teamPath(t, db, "Driver Services")
-	changed := send(t, routes, http.MethodPost, path+"/edit", teamChange(1), admin)
+	changed := send(t, routes, http.MethodPost, path+"/edit", teamChangeFrom("Driver Services", 1), admin)
 	deleted := send(t, routes, http.MethodPost, path+"/delete", teamDeletion("Enforcement"), admin)
-	renamed := send(t, routes, http.MethodPost, teamPath(t, db, memberTeam)+"/edit", url.Values{"version": {"1"}, "name": {"Vehicle Standards"}}, admin)
+	renamed := send(t, routes, http.MethodPost, teamPath(t, db, memberTeam)+"/edit", url.Values{"version": {"1"}, "name_was": {memberTeam}, "name": {"Vehicle Standards"}}, admin)
 	viewedAfter := send(t, routes, http.MethodGet, secret, nil, admin)
 	for step, response := range map[string]int{"add": added.Code, "change": changed.Code, "delete": deleted.Code, "rename": renamed.Code} {
 		if response != http.StatusSeeOther {

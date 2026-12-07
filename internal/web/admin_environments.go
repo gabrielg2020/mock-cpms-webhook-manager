@@ -67,6 +67,10 @@ type environmentEditPage struct {
 
 type environmentDeletePage struct {
 	Environment environmentSummary
+	// Refused says a delete was asked for and not done, because the environment was no
+	// longer as the confirmation page showed it. The page is then about the environment
+	// as it is now.
+	Refused bool
 }
 
 func environmentSummaryOf(row store.GetEnvironmentUseRow) environmentSummary {
@@ -147,11 +151,8 @@ func readEnvironmentForm(posted url.Values) environmentForm {
 // lowercase letters, numbers and hyphens are allowed, so that two environments cannot
 // have names that look the same and are not, as prod and Prod would.
 func environmentNameProblem(name string) string {
-	switch {
-	case name == "":
+	if name == "" {
 		return "Enter a name"
-	case len(name) < 2 || len(name) > maxEnvironmentNameLength:
-		return "Name must be between 2 and " + strconv.Itoa(maxEnvironmentNameLength) + " characters"
 	}
 	for _, character := range name {
 		isLetter := character >= 'a' && character <= 'z'
@@ -159,6 +160,10 @@ func environmentNameProblem(name string) string {
 		if !isLetter && !isNumber && character != '-' {
 			return "Name must only include lowercase letters, numbers and hyphens"
 		}
+	}
+	// Every character left takes one byte, so the length in bytes is the length in characters.
+	if len(name) < 2 || len(name) > maxEnvironmentNameLength {
+		return "Name must be between 2 and " + strconv.Itoa(maxEnvironmentNameLength) + " characters"
 	}
 	if name[0] < 'a' || name[0] > 'z' {
 		return "Name must start with a letter"
@@ -270,6 +275,14 @@ func (app *Application) environmentUpdate(w http.ResponseWriter, r *http.Request
 	}
 	user, _ := userFrom(r.Context())
 
+	// The form says which environment it was drawn from. The database gives the ID of a
+	// deleted environment to the next one added, and that one starts at version 1 as well,
+	// so the version alone cannot tell that the form was drawn from another environment.
+	if r.PostForm.Get("name_was") != row.Name {
+		app.showEnvironmentEditForm(w, r, http.StatusConflict, true)
+		return
+	}
+
 	// A version that is not a number becomes 0, which no environment has, so it is
 	// answered like any other form that is out of date.
 	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)
@@ -344,23 +357,45 @@ func (app *Application) environmentUpdate(w http.ResponseWriter, r *http.Request
 // environmentDeleteForm asks for confirmation, or says why the environment cannot be
 // deleted. Nothing is deleted by following a link.
 func (app *Application) environmentDeleteForm(w http.ResponseWriter, r *http.Request) {
-	app.showEnvironmentDeleteForm(w, r, http.StatusOK)
+	app.showEnvironmentDeleteForm(w, r, false)
 }
 
-func (app *Application) showEnvironmentDeleteForm(w http.ResponseWriter, r *http.Request, status int) {
+// showEnvironmentDeleteForm draws the page from the environment as it is now. After a
+// refused delete that is why it was refused: the environment has a webhook in it, or is not
+// the environment the administrator was asked about. If it has gone, the answer is the 404 page.
+func (app *Application) showEnvironmentDeleteForm(w http.ResponseWriter, r *http.Request, refused bool) {
 	row, ok := app.environmentFor(w, r)
 	if !ok {
 		return
 	}
-	app.render(w, r, status, "admin-environment-delete", environmentDeletePage{Environment: environmentSummaryOf(row)})
+	status := http.StatusOK
+	if refused {
+		status = http.StatusConflict
+	}
+	app.render(w, r, status, "admin-environment-delete", environmentDeletePage{Environment: environmentSummaryOf(row), Refused: refused})
 }
 
 func (app *Application) environmentDelete(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	if err := r.ParseForm(); err != nil {
+		app.problem(w, r, http.StatusBadRequest, "Sorry, there is a problem with what you sent", "Go back and try again.")
+		return
+	}
+
 	row, ok := app.environmentFor(w, r)
 	if !ok {
 		return
 	}
 	user, _ := userFrom(r.Context())
+
+	// The confirmation page named an environment. The database gives the ID of a deleted
+	// environment to the next one added, so the environment with this ID may be another one
+	// by now, or the same one renamed. Either way it is not what the administrator agreed
+	// to delete.
+	if r.PostForm.Get("name") != row.Name {
+		app.showEnvironmentDeleteForm(w, r, true)
+		return
+	}
 
 	err := app.inTransaction(r.Context(), func(queries store.Querier) error {
 		// The statement refuses an environment with a webhook in it, and the database
@@ -380,9 +415,7 @@ func (app *Application) environmentDelete(w http.ResponseWriter, r *http.Request
 		return nil
 	})
 	if errors.Is(err, errEnvironmentKept) {
-		// Drawn again from the environment as it is now: the page says why it cannot be
-		// deleted, or is the 404 page if someone else deleted it first.
-		app.showEnvironmentDeleteForm(w, r, http.StatusConflict)
+		app.showEnvironmentDeleteForm(w, r, true)
 		return
 	}
 	if err != nil {

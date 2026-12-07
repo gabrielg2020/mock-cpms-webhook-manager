@@ -1,4 +1,4 @@
-{{ define "title" }}{{ if .Page.Environment.Webhooks }}You cannot delete the {{ .Page.Environment.Name }} environment{{ else }}Delete the {{ .Page.Environment.Name }} environment{{ end }}{{ end }}
+{{ define "title" }}{{ if .Page.Environment.Webhooks }}You cannot delete the {{ .Page.Environment.Name }} environment{{ else }}{{ if .Page.Refused }}Error: {{ end }}Delete the {{ .Page.Environment.Name }} environment{{ end }}{{ end }}
 
 {{ define "before-content" }}
 <a href="/admin/environments" class="govuk-back-link">Back to environments</a>
@@ -13,9 +13,27 @@
     <p class="govuk-body">{{ if eq .Page.Environment.Webhooks 1 }}1 webhook is{{ else }}{{ .Page.Environment.Webhooks }} webhooks are{{ end }} in this environment. An environment can be deleted only when no webhook is in it.</p>
     <p class="govuk-body"><a class="govuk-link" href="/webhooks">View webhooks</a></p>
     {{ else }}
+    {{ if .Page.Refused }}
+    <div class="govuk-error-summary" data-module="govuk-error-summary">
+      <div role="alert">
+        <h2 class="govuk-error-summary__title">There is a problem</h2>
+        <div class="govuk-error-summary__body">
+          <p>This environment changed while you had this page open, so nothing was deleted.</p>
+          <ul class="govuk-list govuk-error-summary__list">
+            <li><a href="#environment">Check that the environment below is the one you want to delete</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    {{ end }}
+
     <h1 class="govuk-heading-l">Are you sure you want to delete the {{ .Page.Environment.Name }} environment?</h1>
 
-    <dl class="govuk-summary-list">
+    <dl class="govuk-summary-list" id="environment" tabindex="-1">
+      <div class="govuk-summary-list__row">
+        <dt class="govuk-summary-list__key">Name</dt>
+        <dd class="govuk-summary-list__value">{{ .Page.Environment.Name }}</dd>
+      </div>
       <div class="govuk-summary-list__row">
         <dt class="govuk-summary-list__key">Production</dt>
         <dd class="govuk-summary-list__value">{{ if .Page.Environment.IsProduction }}Yes{{ else }}No{{ end }}</dd>
@@ -29,6 +47,8 @@
     <p class="govuk-body">Teams will no longer be able to add a webhook for {{ .Page.Environment.Name }}.</p>
 
     <form method="post" action="/admin/environments/{{ .Page.Environment.ID }}/delete" novalidate>
+      <input type="hidden" name="name" value="{{ .Page.Environment.Name }}">
+
       <div class="govuk-button-group">
         <button type="submit" class="govuk-button govuk-button--warning" data-module="govuk-button" data-prevent-double-click="true">Delete environment</button>
         <a class="govuk-link" href="/admin/environments">Cancel</a>

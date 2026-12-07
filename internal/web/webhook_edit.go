@@ -67,6 +67,13 @@ func (app *Application) webhookUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _ := userFrom(r.Context())
 
+	// A form that does not name this webhook was drawn from another one, so what was typed
+	// was meant for that one. It is dropped, and the form is drawn again from this webhook.
+	if !drawnFrom(r.PostForm, row) {
+		app.showWebhookEditForm(w, r, http.StatusConflict, true)
+		return
+	}
+
 	eventTypes, err := app.queries.ListEventTypes(r.Context())
 	if err != nil {
 		app.serverError(w, r, err)

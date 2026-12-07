@@ -90,6 +90,16 @@ func readWebhookForm(posted url.Values, eventTypes []store.EventType, checkURL f
 	return form
 }
 
+// drawnFrom reports whether a form names the webhook it has arrived for. The forms that
+// change or delete a webhook carry the team and environment their page showed, because the
+// database gives the ID of a deleted webhook to the next one added: by the time a page left
+// open is sent, the webhook at its address may be another one, or the same one with its
+// team or environment renamed. A new webhook starts at version 1 like the one before it,
+// so the version a form carries cannot tell the two apart.
+func drawnFrom(posted url.Values, row store.GetWebhookRow) bool {
+	return posted.Get("team_name") == row.TeamName && posted.Get("environment_name") == row.EnvironmentName
+}
+
 // destinationCheck is the check a posted destination URL has to pass: how it is written,
 // and where it leads as far as can be seen now.
 func (app *Application) destinationCheck(r *http.Request) func(raw string) string {

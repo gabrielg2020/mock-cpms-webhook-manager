@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/seed"
 	"github.com/gabrielg2020/mock-cpms-webhook-manager/internal/store"
@@ -52,11 +53,23 @@ func eventTypeRequest() url.Values {
 	return url.Values{"code": {"payment.disputed"}, "description": {"A payment was disputed"}}
 }
 
+// eventTypeChange is a form that changes the description of payment.failed.
 func eventTypeChange(version int) url.Values {
-	return url.Values{"version": {strconv.Itoa(version)}, "description": {"A payment did not go through"}}
+	return eventTypeChangeFrom("payment.failed", version)
+}
+
+// eventTypeChangeFrom is the same form, drawn from another event type.
+func eventTypeChangeFrom(codeWas string, version int) url.Values {
+	return url.Values{"version": {strconv.Itoa(version)}, "code_was": {codeWas}, "description": {"A payment did not go through"}}
+}
+
+// eventTypeDeletion is what the confirmation page for an event type sends back.
+func eventTypeDeletion(code string) url.Values {
+	return url.Values{"code": {code}}
 }
 
 // addUnusedEventType adds an event type no webhook is subscribed to, and returns its address.
+// No event type is newer, so when it is deleted its ID goes to the next one added.
 func addUnusedEventType(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	execute(t, db, "INSERT INTO event_types (code, description) VALUES ('payment.disputed', 'A payment was disputed')")
@@ -217,28 +230,41 @@ func TestAddingAnEventTypeReportsWhatIsWrong(t *testing.T) {
 	admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
 
 	const badCode = "Code must be two words joined by a full stop, like payment.succeeded, using only lowercase letters and underscores"
+	// As many characters as are allowed, the last of which takes two bytes.
+	longestWithALetterThatIsNotAToZ := strings.Repeat("a", 24) + "." + strings.Repeat("b", 24) + "é"
+	if utf8.RuneCountInString(longestWithALetterThatIsNotAToZ) != maxEventCodeLength || len(longestWithALetterThatIsNotAToZ) != maxEventCodeLength+1 {
+		t.Fatalf("%q should have %d characters and one byte more", longestWithALetterThatIsNotAToZ, maxEventCodeLength)
+	}
 	testCases := map[string]struct {
 		field string
 		value []string
 		want  string
 	}{
-		"no code":                         {field: "code", value: nil, want: "Enter a code"},
-		"a code of spaces":                {field: "code", value: []string{"  "}, want: "Enter a code"},
-		"one word":                        {field: "code", value: []string{"payment"}, want: badCode},
-		"three words":                     {field: "code", value: []string{"payment.card.failed"}, want: badCode},
-		"nothing before the full stop":    {field: "code", value: []string{".failed"}, want: badCode},
-		"nothing after the full stop":     {field: "code", value: []string{"payment."}, want: badCode},
-		"a capital letter":                {field: "code", value: []string{"Payment.failed"}, want: badCode},
-		"a number":                        {field: "code", value: []string{"payment.3ds_failed"}, want: badCode},
-		"a hyphen":                        {field: "code", value: []string{"card-payment.failed"}, want: badCode},
-		"a space inside":                  {field: "code", value: []string{"payment. failed"}, want: badCode},
-		"a word that starts underscored":  {field: "code", value: []string{"payment._failed"}, want: badCode},
-		"a letter that is not a to z":     {field: "code", value: []string{"payment.échec"}, want: badCode},
-		"markup":                          {field: "code", value: []string{"<b>a</b>.b"}, want: badCode},
-		"a code of 51 characters":         {field: "code", value: []string{strings.Repeat("a", 25) + "." + strings.Repeat("b", 25)}, want: "Code must be 50 characters or fewer"},
-		"no description":                  {field: "description", value: nil, want: "Enter a description"},
-		"a description of spaces":         {field: "description", value: []string{"   "}, want: "Enter a description"},
-		"a description of 121 characters": {field: "description", value: []string{strings.Repeat("a", 121)}, want: "Description must be 120 characters or fewer"},
+		"no code":                        {field: "code", value: nil, want: "Enter a code"},
+		"a code of spaces":               {field: "code", value: []string{"  "}, want: "Enter a code"},
+		"one word":                       {field: "code", value: []string{"payment"}, want: badCode},
+		"three words":                    {field: "code", value: []string{"payment.card.failed"}, want: badCode},
+		"nothing before the full stop":   {field: "code", value: []string{".failed"}, want: badCode},
+		"nothing after the full stop":    {field: "code", value: []string{"payment."}, want: badCode},
+		"a capital letter":               {field: "code", value: []string{"Payment.failed"}, want: badCode},
+		"a number":                       {field: "code", value: []string{"payment.3ds_failed"}, want: badCode},
+		"a hyphen":                       {field: "code", value: []string{"card-payment.failed"}, want: badCode},
+		"a space inside":                 {field: "code", value: []string{"payment. failed"}, want: badCode},
+		"a word that starts underscored": {field: "code", value: []string{"payment._failed"}, want: badCode},
+		"a letter that is not a to z":    {field: "code", value: []string{"payment.échec"}, want: badCode},
+		"markup":                         {field: "code", value: []string{"<b>a</b>.b"}, want: badCode},
+		"a code of 51 characters":        {field: "code", value: []string{strings.Repeat("a", 25) + "." + strings.Repeat("b", 25)}, want: "Code must be 50 characters or fewer"},
+		// A letter that is not a to z takes two bytes, so these codes are within the limit
+		// when their characters are counted and over it when their bytes are. What is wrong
+		// with them is the letter.
+		"30 characters that take 52 bytes": {field: "code", value: []string{"payment." + strings.Repeat("é", 22)}, want: badCode},
+		"50 characters that take 51 bytes": {field: "code", value: []string{longestWithALetterThatIsNotAToZ}, want: badCode},
+		// How the code is written is checked before its length, so a code with both faults
+		// is told how to write it.
+		"a code too long with a capital letter": {field: "code", value: []string{strings.Repeat("A", 25) + "." + strings.Repeat("b", 25)}, want: badCode},
+		"no description":                        {field: "description", value: nil, want: "Enter a description"},
+		"a description of spaces":               {field: "description", value: []string{"   "}, want: "Enter a description"},
+		"a description of 121 characters":       {field: "description", value: []string{strings.Repeat("a", 121)}, want: "Description must be 120 characters or fewer"},
 	}
 
 	for name, testCase := range testCases {
@@ -328,13 +354,14 @@ func TestEditPageShowsTheEventTypeAsItIs(t *testing.T) {
 		t.Fatalf("status = %d, want 200", response.Code)
 	}
 	for what, want := range map[string]string{
-		"which event type":   `<span class="govuk-caption-l">payment.failed</span>`,
-		"where it posts to":  `<form method="post" action="` + path + `/edit"`,
-		"the version":        `<input type="hidden" name="version" value="1">`,
-		"the description":    `name="description" type="text" value="A payment was declined or abandoned"`,
-		"why the code stays": "The code cannot be changed",
-		"the heading":        "Change event type</h1>",
-		"the way back":       `<a href="/admin/event-types" class="govuk-back-link">`,
+		"which event type":       `<span class="govuk-caption-l">payment.failed</span>`,
+		"where it posts to":      `<form method="post" action="` + path + `/edit"`,
+		"the version":            `<input type="hidden" name="version" value="1">`,
+		"what it was drawn from": `<input type="hidden" name="code_was" value="payment.failed">`,
+		"the description":        `name="description" type="text" value="A payment was declined or abandoned"`,
+		"why the code stays":     "The code cannot be changed",
+		"the heading":            "Change event type</h1>",
+		"the way back":           `<a href="/admin/event-types" class="govuk-back-link">`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page does not show %s", what)
@@ -417,8 +444,8 @@ func TestChangingAnEventTypeReportsWhatIsWrong(t *testing.T) {
 			if !strings.Contains(body, "<title>Error: Change the payment.failed event type") || !strings.Contains(body, `<span class="govuk-caption-l">payment.failed</span>`) {
 				t.Error("the page does not say which event type, with a title that starts with Error")
 			}
-			if !strings.Contains(body, `<input type="hidden" name="version" value="1">`) {
-				t.Error("the form lost the version it was drawn from")
+			if !strings.Contains(body, `<input type="hidden" name="version" value="1">`) || !strings.Contains(body, `<input type="hidden" name="code_was" value="payment.failed">`) {
+				t.Error("the form lost the version or the event type it was drawn from")
 			}
 			if eventTypeRows(t, db) != seededEventTypes || count(t, db, "SELECT COUNT(*) FROM audit_log") != 0 {
 				t.Error("something was stored")
@@ -460,6 +487,82 @@ func TestChangingAnEventTypeSomeoneElseHasChanged(t *testing.T) {
 	}
 	if count(t, db, "SELECT COUNT(*) FROM event_types WHERE code = 'payment.failed' AND description = 'A payment did not go through' AND version = 3") != 1 {
 		t.Errorf("after the second attempt: %q", eventTypeRows(t, db))
+	}
+}
+
+// The form was drawn from one event type and arrives at the address of another. Its version
+// matches, because every event type starts at version 1, so without the code it was drawn
+// from, the description typed for one event type would be saved against another.
+func TestChangingAnEventTypeThatIsNotTheOneTheFormWasDrawnFrom(t *testing.T) {
+	const replaced = "DELETE FROM event_types WHERE code = 'payment.disputed'; INSERT INTO event_types (code, description) VALUES ('refund.requested', 'A refund was asked for')"
+	testCases := map[string]struct {
+		// meanwhile is what another administrator did after the form was drawn.
+		meanwhile      string
+		codeWas        []string
+		nowCode        string
+		nowDescription string
+	}{
+		"it was deleted and its ID given to a new event type":      {meanwhile: replaced, codeWas: []string{"payment.disputed"}, nowCode: "refund.requested", nowDescription: "A refund was asked for"},
+		"the form does not say which event type it was drawn from": {codeWas: nil, nowCode: "payment.disputed", nowDescription: "A payment was disputed"},
+		"the form says so with other capitals":                     {codeWas: []string{"Payment.Disputed"}, nowCode: "payment.disputed", nowDescription: "A payment was disputed"},
+		"the form was drawn from an event type at another address": {codeWas: []string{"payment.failed"}, nowCode: "payment.disputed", nowDescription: "A payment was disputed"},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			app, db, logs := newWebhookApplication(t)
+			routes := app.Routes()
+			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+			path := addUnusedEventType(t, db)
+			if testCase.meanwhile != "" {
+				execute(t, db, testCase.meanwhile)
+			}
+			if eventTypePath(t, db, testCase.nowCode) != path {
+				t.Fatalf("the event type that is now %s is not at the address the form was drawn for", testCase.nowCode)
+			}
+			before := eventTypeRows(t, db)
+			form := eventTypeChange(1)
+			form["code_was"] = testCase.codeWas
+
+			response := send(t, routes, http.MethodPost, path+"/edit", form, admin)
+			body := response.Body.String()
+
+			if response.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409", response.Code)
+			}
+			for what, want := range map[string]string{
+				"that nothing was saved":       "Someone else changed this event type while you had this page open, so your changes were not saved.",
+				"the event type that is there": `<span class="govuk-caption-l">` + testCase.nowCode + `</span>`,
+				"its description":              `name="description" type="text" value="` + testCase.nowDescription + `"`,
+				"a form that names it":         `<input type="hidden" name="code_was" value="` + testCase.nowCode + `">`,
+				"its version":                  `<input type="hidden" name="version" value="1">`,
+				"a title that says so":         "<title>Error: Change the " + testCase.nowCode + " event type",
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the page does not show %s", what)
+				}
+			}
+			if strings.Contains(body, "A payment did not go through") {
+				t.Error("the form kept what was typed for another event type")
+			}
+
+			// What was typed is not looked at, so a mistake in it is not what the page reports.
+			form.Set("description", "")
+			if mistyped := send(t, routes, http.MethodPost, path+"/edit", form, admin); mistyped.Code != http.StatusConflict {
+				t.Errorf("with no description: status = %d, want 409", mistyped.Code)
+			}
+			if eventTypeRows(t, db) != before || count(t, db, "SELECT COUNT(*) FROM audit_log") != 0 || len(logLines(t, logs, "event type changed")) != 0 {
+				t.Error("the event type at that address was changed, or a change was recorded")
+			}
+
+			// Having seen which event type it is, the administrator can change that one.
+			if again := send(t, routes, http.MethodPost, path+"/edit", eventTypeChangeFrom(testCase.nowCode, 1), admin); again.Code != http.StatusSeeOther {
+				t.Errorf("the second attempt: status = %d, want 303", again.Code)
+			}
+			if got := eventTypeRows(t, db); got != seededEventTypes+", "+testCase.nowCode+" [A payment did not go through] v2" {
+				t.Errorf("after the second attempt: %q", got)
+			}
+		})
 	}
 }
 
@@ -527,21 +630,26 @@ func TestAnAdminDeletesAnEventType(t *testing.T) {
 		t.Fatalf("the page: status = %d, want 200", page.Code)
 	}
 	for what, want := range map[string]string{
-		"the question":      "Are you sure you want to delete the payment.disputed event type?</h1>",
-		"its description":   `<dd class="govuk-summary-list__value">A payment was disputed</dd>`,
-		"where it posts to": `<form method="post" action="` + path + `/delete"`,
-		"a warning button":  `class="govuk-button govuk-button--warning"`,
-		"a way out":         `<a class="govuk-link" href="/admin/event-types">Cancel</a>`,
+		"the question":        "Are you sure you want to delete the payment.disputed event type?</h1>",
+		"its code":            `<dd class="govuk-summary-list__value">payment.disputed</dd>`,
+		"its description":     `<dd class="govuk-summary-list__value">A payment was disputed</dd>`,
+		"where it posts to":   `<form method="post" action="` + path + `/delete"`,
+		"which event type it": `<input type="hidden" name="code" value="payment.disputed">`,
+		"a warning button":    `class="govuk-button govuk-button--warning"`,
+		"a way out":           `<a class="govuk-link" href="/admin/event-types">Cancel</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page does not show %s", what)
 		}
 	}
+	if strings.Contains(body, "govuk-error-summary") || strings.Contains(body, "<title>Error") {
+		t.Error("the page reports a problem before anything was sent")
+	}
 	if eventTypeRows(t, db) != seededEventTypes+newEventType {
 		t.Fatal("opening the page deleted something")
 	}
 
-	response := send(t, routes, http.MethodPost, path+"/delete", url.Values{}, admin)
+	response := send(t, routes, http.MethodPost, path+"/delete", eventTypeDeletion("payment.disputed"), admin)
 
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != eventTypesPath {
 		t.Fatalf("status = %d to %q, want 303 to %s", response.Code, response.Header().Get("Location"), eventTypesPath)
@@ -565,8 +673,78 @@ func TestAnAdminDeletesAnEventType(t *testing.T) {
 	if !strings.Contains(list, "Event type payment.disputed deleted") || strings.Contains(list, ">payment.disputed</th>") {
 		t.Error("the list does not say the event type was deleted, or still shows it")
 	}
-	if again := send(t, routes, http.MethodPost, path+"/delete", url.Values{}, admin); again.Code != http.StatusNotFound {
+	if again := send(t, routes, http.MethodPost, path+"/delete", eventTypeDeletion("payment.disputed"), admin); again.Code != http.StatusNotFound {
 		t.Errorf("deleting it a second time: status = %d, want 404", again.Code)
+	}
+}
+
+// The confirmation page named an event type by its code. If the event type at that address
+// no longer has that code, nothing is deleted and the page asks again about the one that is
+// there now. The pages never change a code, so the second case changes it in the database.
+func TestDeletingAnEventTypeThatIsNotTheOneThePageNamed(t *testing.T) {
+	testCases := map[string]struct {
+		// meanwhile is what happened after the page was opened.
+		meanwhile string
+		form      url.Values
+		nowCode   string
+	}{
+		"it was deleted and its ID given to a new event type": {
+			meanwhile: "DELETE FROM event_types WHERE code = 'payment.disputed'; INSERT INTO event_types (code, description) VALUES ('refund.requested', 'A refund was asked for')",
+			form:      eventTypeDeletion("payment.disputed"), nowCode: "refund.requested",
+		},
+		"its code was changed": {
+			meanwhile: "UPDATE event_types SET code = 'payment.contested', version = version + 1 WHERE code = 'payment.disputed'",
+			form:      eventTypeDeletion("payment.disputed"), nowCode: "payment.contested",
+		},
+		"the form names no event type":                    {form: url.Values{}, nowCode: "payment.disputed"},
+		"the form names it with other capitals":           {form: eventTypeDeletion("Payment.Disputed"), nowCode: "payment.disputed"},
+		"the form names an event type at another address": {form: eventTypeDeletion("payment.failed"), nowCode: "payment.disputed"},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			app, db, logs := newWebhookApplication(t)
+			routes := app.Routes()
+			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
+			path := addUnusedEventType(t, db)
+			if testCase.meanwhile != "" {
+				execute(t, db, testCase.meanwhile)
+			}
+			if eventTypePath(t, db, testCase.nowCode) != path {
+				t.Fatalf("the event type that is now %s is not at the address the page was opened for", testCase.nowCode)
+			}
+			before := eventTypeRows(t, db)
+
+			response := send(t, routes, http.MethodPost, path+"/delete", testCase.form, admin)
+			body := response.Body.String()
+
+			if response.Code != http.StatusConflict {
+				t.Fatalf("status = %d, want 409", response.Code)
+			}
+			for what, want := range map[string]string{
+				"that nothing was deleted":     "This event type changed while you had this page open, so nothing was deleted.",
+				"the event type that is there": "Are you sure you want to delete the " + testCase.nowCode + " event type?</h1>",
+				"a form that names it":         `<input type="hidden" name="code" value="` + testCase.nowCode + `">`,
+				"a title that says so":         "<title>Error: Delete the " + testCase.nowCode + " event type",
+				"a link to the details":        `<li><a href="#event-type">Check that the event type below is the one you want to delete</a></li>`,
+				"somewhere it leads":           `<dl class="govuk-summary-list" id="event-type" tabindex="-1">`,
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("the page does not show %s", what)
+				}
+			}
+			if eventTypeRows(t, db) != before || count(t, db, "SELECT COUNT(*) FROM audit_log") != 0 || len(logLines(t, logs, "event type deleted")) != 0 {
+				t.Error("an event type was deleted, or a deletion was recorded")
+			}
+
+			// Having seen which event type it is, the administrator can delete that one.
+			if again := send(t, routes, http.MethodPost, path+"/delete", eventTypeDeletion(testCase.nowCode), admin); again.Code != http.StatusSeeOther {
+				t.Errorf("the second attempt: status = %d, want 303", again.Code)
+			}
+			if eventTypeRows(t, db) != seededEventTypes {
+				t.Error("the second attempt did not delete the event type")
+			}
+		})
 	}
 }
 
@@ -581,17 +759,17 @@ func TestAnEventTypeWithSubscribersCannotBeDeleted(t *testing.T) {
 		path := eventTypePath(t, db, code)
 
 		page := send(t, routes, http.MethodGet, path+"/delete", nil, admin)
-		attempt := send(t, routes, http.MethodPost, path+"/delete", url.Values{}, admin)
+		attempt := send(t, routes, http.MethodPost, path+"/delete", eventTypeDeletion(code), admin)
 
 		if page.Code != http.StatusOK || attempt.Code != http.StatusConflict {
 			t.Errorf("%s: the page answered %d and the attempt %d, want 200 and 409", code, page.Code, attempt.Code)
 		}
 		for what, body := range map[string]string{"the page": page.Body.String(), "the attempt": attempt.Body.String()} {
-			if !strings.Contains(body, "You cannot delete the "+code+" event type</h1>") || !strings.Contains(body, howMany) {
+			if !strings.Contains(body, "You cannot delete the "+code+" event type</h1>") || !strings.Contains(body, "<title>You cannot delete the "+code+" event type") || !strings.Contains(body, howMany) {
 				t.Errorf("%s, %s: does not say the event type cannot be deleted and why", code, what)
 			}
-			if strings.Contains(body, "<form") || strings.Contains(body, "govuk-button--warning") {
-				t.Errorf("%s, %s: offers a button to delete it", code, what)
+			if strings.Contains(body, "<form") || strings.Contains(body, "govuk-button--warning") || strings.Contains(body, "govuk-error-summary") {
+				t.Errorf("%s, %s: offers a button to delete it, or reports a problem with a form", code, what)
 			}
 		}
 	}
@@ -663,9 +841,9 @@ func TestAMemberCannotManageEventTypes(t *testing.T) {
 		{http.MethodGet, eventTypesPath + "/new", nil},
 		{http.MethodPost, eventTypesPath + "/new", url.Values{"code": {"refund.requested"}, "description": {"A refund was asked for"}}},
 		{http.MethodGet, path + "/edit", nil},
-		{http.MethodPost, path + "/edit", eventTypeChange(1)},
+		{http.MethodPost, path + "/edit", eventTypeChangeFrom("payment.disputed", 1)},
 		{http.MethodGet, path + "/delete", nil},
-		{http.MethodPost, path + "/delete", url.Values{}},
+		{http.MethodPost, path + "/delete", eventTypeDeletion("payment.disputed")},
 	}
 	for _, attempt := range attempts {
 		response := send(t, routes, attempt.method, attempt.target, attempt.form, member)
@@ -693,8 +871,8 @@ func TestEventTypeChangesAreAllOrNothing(t *testing.T) {
 		form url.Values
 	}{
 		"adding":   {page: "/new", form: url.Values{"code": {"refund.requested"}, "description": {"A refund was asked for"}}},
-		"changing": {page: "/%s/edit", form: eventTypeChange(1)},
-		"deleting": {page: "/%s/delete", form: url.Values{}},
+		"changing": {page: "/%s/edit", form: eventTypeChangeFrom("payment.disputed", 1)},
+		"deleting": {page: "/%s/delete", form: eventTypeDeletion("payment.disputed")},
 	}
 
 	for name, testCase := range testCases {
@@ -738,8 +916,8 @@ func TestEventTypePagesReportADatabaseFailure(t *testing.T) {
 		"the change page": {method: http.MethodGet, page: "/%s/edit", breakDatabase: noTable},
 		"the delete page": {method: http.MethodGet, page: "/%s/delete", breakDatabase: noTable},
 		"adding":          {method: http.MethodPost, page: "/new", form: url.Values{"code": {"refund.requested"}, "description": {"A refund was asked for"}}, breakDatabase: noInsert},
-		"changing":        {method: http.MethodPost, page: "/%s/edit", form: eventTypeChange(1), breakDatabase: noUpdate},
-		"deleting":        {method: http.MethodPost, page: "/%s/delete", form: url.Values{}, breakDatabase: noDelete},
+		"changing":        {method: http.MethodPost, page: "/%s/edit", form: eventTypeChangeFrom("payment.disputed", 1), breakDatabase: noUpdate},
+		"deleting":        {method: http.MethodPost, page: "/%s/delete", form: eventTypeDeletion("payment.disputed"), breakDatabase: noDelete},
 	}
 
 	for name, testCase := range testCases {
@@ -781,19 +959,28 @@ func (queries eventTypeGoneBeforeItIsDrawnAgain) GetEventTypeUse(ctx context.Con
 	return queries.Querier.GetEventTypeUse(ctx, id)
 }
 
-// The form is out of date and, by the time the page is drawn again, the event type has been deleted.
+// The request is refused and, by the time the page is drawn again, the event type has been deleted.
 func TestAnEventTypeThatWasChangedAndThenDeleted(t *testing.T) {
-	for name, page := range map[string]string{"changing": "/edit", "deleting": "/delete"} {
+	testCases := map[string]struct {
+		page string
+		form url.Values
+	}{
+		"changing from a form that is out of date":     {page: "/edit", form: eventTypeChange(7)},
+		"changing from a form drawn from another":      {page: "/edit", form: eventTypeChangeFrom("refund.failed", 1)},
+		"deleting an event type the form did not name": {page: "/delete", form: eventTypeDeletion("refund.failed")},
+		// payment.failed has subscribers, so the statement refuses and the page is drawn again.
+		"deleting an event type that is in use": {page: "/delete", form: eventTypeDeletion("payment.failed")},
+	}
+
+	for name, testCase := range testCases {
 		t.Run(name, func(t *testing.T) {
 			app, db, _ := newWebhookApplication(t)
 			found := 1
 			app.queries = eventTypeGoneBeforeItIsDrawnAgain{Querier: app.queries, remaining: &found}
 			routes := app.Routes()
 			admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
-			// payment.failed has subscribers, so the delete is refused and the page is drawn again.
-			target := eventTypePath(t, db, "payment.failed") + page
 
-			response := send(t, routes, http.MethodPost, target, eventTypeChange(7), admin)
+			response := send(t, routes, http.MethodPost, eventTypePath(t, db, "payment.failed")+testCase.page, testCase.form, admin)
 
 			if response.Code != http.StatusNotFound {
 				t.Errorf("status = %d, want 404", response.Code)
@@ -811,8 +998,8 @@ func TestEventTypeChangesFromAnotherSiteAreRefused(t *testing.T) {
 
 	for target, form := range map[string]url.Values{
 		eventTypesPath + "/new": {"code": {"refund.requested"}, "description": {"A refund was asked for"}},
-		path + "/edit":          eventTypeChange(1),
-		path + "/delete":        {},
+		path + "/edit":          eventTypeChangeFrom("payment.disputed", 1),
+		path + "/delete":        eventTypeDeletion("payment.disputed"),
 	} {
 		if response := postFromAnotherSite(t, routes, target, form, admin); response.Code != http.StatusForbidden {
 			t.Errorf("%s: status = %d, want 403", target, response.Code)
@@ -829,8 +1016,9 @@ func TestAnOversizedEventTypeFormIsRefused(t *testing.T) {
 	admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
 
 	for target, form := range map[string]url.Values{
-		eventTypesPath + "/new":                          eventTypeRequest(),
-		eventTypePath(t, db, "payment.failed") + "/edit": eventTypeChange(1),
+		eventTypesPath + "/new":                            eventTypeRequest(),
+		eventTypePath(t, db, "payment.failed") + "/edit":   eventTypeChange(1),
+		eventTypePath(t, db, "payment.failed") + "/delete": eventTypeDeletion("payment.failed"),
 	} {
 		form.Set("padding", strings.Repeat("a", maxFormBytes))
 
@@ -877,8 +1065,8 @@ func TestAuditLogDescribesChangesToEventTypes(t *testing.T) {
 	admin := signIn(t, routes, seed.AdminEmail, testAdminPassword)
 	added := send(t, routes, http.MethodPost, eventTypesPath+"/new", eventTypeRequest(), admin)
 	path := eventTypePath(t, db, "payment.disputed")
-	changed := send(t, routes, http.MethodPost, path+"/edit", eventTypeChange(1), admin)
-	deleted := send(t, routes, http.MethodPost, path+"/delete", url.Values{}, admin)
+	changed := send(t, routes, http.MethodPost, path+"/edit", eventTypeChangeFrom("payment.disputed", 1), admin)
+	deleted := send(t, routes, http.MethodPost, path+"/delete", eventTypeDeletion("payment.disputed"), admin)
 	if added.Code != http.StatusSeeOther || changed.Code != http.StatusSeeOther || deleted.Code != http.StatusSeeOther {
 		t.Fatalf("add, change and delete: status = %d, %d and %d, want 303 for each", added.Code, changed.Code, deleted.Code)
 	}
