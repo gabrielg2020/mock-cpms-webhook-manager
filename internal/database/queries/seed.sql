@@ -1,8 +1,9 @@
 -- The seed queries add a row only if it is not already there, so seeding can run on every start
 
 -- name: SeedTeam :exec
+-- A team whose name differs only in its capitals counts as already there.
 INSERT INTO teams (name) VALUES (?)
-ON CONFLICT (name) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- name: SeedEnvironment :exec
 INSERT INTO environments (name, is_production, sort_order) VALUES (?, ?, ?)

@@ -24,6 +24,10 @@ const (
 	auditEventTypeCreated   = "event_type.created"
 	auditEventTypeUpdated   = "event_type.updated"
 	auditEventTypeDeleted   = "event_type.deleted"
+
+	auditTeamCreated = "team.created"
+	auditTeamUpdated = "team.updated"
+	auditTeamDeleted = "team.deleted"
 )
 
 // What an audit entry can be about.
@@ -31,6 +35,7 @@ const (
 	entityWebhook     = "webhook"
 	entityEnvironment = "environment"
 	entityEventType   = "event_type"
+	entityTeam        = "team"
 )
 
 // inTransaction runs change with queries that share one transaction. Everything change
@@ -71,6 +76,13 @@ type auditedEnvironment struct {
 
 type auditedEventType struct {
 	Code string `json:"event_type"`
+}
+
+// auditedTeam names a team in the audit log. Was is the name it had before a change:
+// entries about its webhooks made before then are under that name.
+type auditedTeam struct {
+	Name string `json:"team"`
+	Was  string `json:"was,omitempty"`
 }
 
 func auditEntry(r *http.Request, user currentUser, action string, webhook auditedWebhook) store.AddAuditEntryParams {

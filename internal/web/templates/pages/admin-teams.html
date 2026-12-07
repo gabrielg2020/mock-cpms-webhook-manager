@@ -1,0 +1,54 @@
+{{ define "title" }}Teams{{ end }}
+
+{{ define "before-content" }}
+<a href="/admin" class="govuk-back-link">Back to administration</a>
+{{ end }}
+
+{{ define "content" }}
+{{ if .Page.Notice }}
+<div class="govuk-grid-row">
+  <div class="govuk-grid-column-two-thirds">
+    {{ template "notification-banner" .Page.Notice }}
+  </div>
+</div>
+{{ end }}
+
+<h1 class="govuk-heading-l">Teams</h1>
+
+<p class="govuk-body">A webhook belongs to a team, and the team's members manage it. A team can be deleted only when it has no members and no webhooks.</p>
+
+<a href="/admin/teams/new" role="button" draggable="false" class="govuk-button" data-module="govuk-button">Add a team</a>
+
+{{ if .Page.Teams }}
+<div class="app-table-scroll" role="region" aria-label="Teams" tabindex="0">
+<table class="govuk-table">
+  <caption class="govuk-table__caption govuk-visually-hidden">Teams</caption>
+  <thead class="govuk-table__head">
+    <tr class="govuk-table__row">
+      <th scope="col" class="govuk-table__header">Name</th>
+      <th scope="col" class="govuk-table__header govuk-table__header--numeric">Members</th>
+      <th scope="col" class="govuk-table__header govuk-table__header--numeric">Webhooks</th>
+      <th scope="col" class="govuk-table__header"><span class="govuk-visually-hidden">Actions</span></th>
+    </tr>
+  </thead>
+  <tbody class="govuk-table__body">
+    {{ range .Page.Teams }}
+    <tr class="govuk-table__row">
+      <th scope="row" class="govuk-table__header">{{ .Name }}</th>
+      <td class="govuk-table__cell govuk-table__cell--numeric">{{ .Members }}</td>
+      <td class="govuk-table__cell govuk-table__cell--numeric">{{ .Webhooks }}</td>
+      <td class="govuk-table__cell">
+        <a class="govuk-link" href="/admin/teams/{{ .ID }}/edit">Change<span class="govuk-visually-hidden"> the {{ .Name }} team</span></a>
+        {{ if not .InUse }}
+        <a class="govuk-link govuk-!-margin-left-2" href="/admin/teams/{{ .ID }}/delete">Delete<span class="govuk-visually-hidden"> the {{ .Name }} team</span></a>
+        {{ end }}
+      </td>
+    </tr>
+    {{ end }}
+  </tbody>
+</table>
+</div>
+{{ else }}
+<p class="govuk-body">There are no teams, so there is nobody a webhook can belong to.</p>
+{{ end }}
+{{ end }}

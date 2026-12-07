@@ -44,10 +44,11 @@ func (q *Queries) SeedEventType(ctx context.Context, arg SeedEventTypeParams) er
 const seedTeam = `-- name: SeedTeam :exec
 
 INSERT INTO teams (name) VALUES (?)
-ON CONFLICT (name) DO NOTHING
+ON CONFLICT DO NOTHING
 `
 
 // The seed queries add a row only if it is not already there, so seeding can run on every start
+// A team whose name differs only in its capitals counts as already there.
 func (q *Queries) SeedTeam(ctx context.Context, name string) error {
 	_, err := q.db.ExecContext(ctx, seedTeam, name)
 	return err

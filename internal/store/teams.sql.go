@@ -9,41 +9,191 @@ import (
 	"context"
 )
 
+const createTeam = `-- name: CreateTeam :one
+INSERT INTO teams (name)
+VALUES (?)
+ON CONFLICT DO NOTHING
+RETURNING id
+`
+
+// Returns no row when a team already has the name, whatever its capitals.
+func (q *Queries) CreateTeam(ctx context.Context, name string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createTeam, name)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteTeam = `-- name: DeleteTeam :execrows
+DELETE FROM teams
+WHERE
+  teams.id = ?
+  AND teams.name = ?
+  AND teams.version = ?
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      users
+    WHERE
+      users.team_id = teams.id
+  )
+  AND NOT EXISTS (
+    SELECT
+      1
+    FROM
+      webhooks
+    WHERE
+      webhooks.team_id = teams.id
+  )
+`
+
+type DeleteTeamParams struct {
+	ID      int64
+	Name    string
+	Version int64
+}
+
+// Deletes nothing unless the team is still the one that was checked, and nothing while it
+// has a member or a webhook.
+func (q *Queries) DeleteTeam(ctx context.Context, arg DeleteTeamParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTeam, arg.ID, arg.Name, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getTeamByName = `-- name: GetTeamByName :one
 SELECT
-  id, name, created_at
+  id, name, created_at, version
 FROM
   teams
 WHERE
-  name = ?
+  name = ? COLLATE NOCASE
 `
 
+// Capitals are ignored, as they are when the database decides whether a name is taken.
 func (q *Queries) GetTeamByName(ctx context.Context, name string) (Team, error) {
 	row := q.db.QueryRowContext(ctx, getTeamByName, name)
 	var i Team
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.Version,
+	)
 	return i, err
 }
 
-const listTeams = `-- name: ListTeams :many
+const getTeamUse = `-- name: GetTeamUse :one
 SELECT
-  id, name, created_at
+  teams.id,
+  teams.name,
+  teams.version,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        users
+      WHERE
+        users.team_id = teams.id
+    ) AS INTEGER
+  ) AS members,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        webhooks
+      WHERE
+        webhooks.team_id = teams.id
+    ) AS INTEGER
+  ) AS webhooks
+FROM
+  teams
+WHERE
+  teams.id = ?
+`
+
+type GetTeamUseRow struct {
+	ID       int64
+	Name     string
+	Version  int64
+	Members  int64
+	Webhooks int64
+}
+
+func (q *Queries) GetTeamUse(ctx context.Context, id int64) (GetTeamUseRow, error) {
+	row := q.db.QueryRowContext(ctx, getTeamUse, id)
+	var i GetTeamUseRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Version,
+		&i.Members,
+		&i.Webhooks,
+	)
+	return i, err
+}
+
+const listTeamUse = `-- name: ListTeamUse :many
+SELECT
+  teams.id,
+  teams.name,
+  teams.version,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        users
+      WHERE
+        users.team_id = teams.id
+    ) AS INTEGER
+  ) AS members,
+  CAST(
+    (
+      SELECT
+        COUNT(*)
+      FROM
+        webhooks
+      WHERE
+        webhooks.team_id = teams.id
+    ) AS INTEGER
+  ) AS webhooks
 FROM
   teams
 ORDER BY
-  name
+  teams.name COLLATE NOCASE
 `
 
-func (q *Queries) ListTeams(ctx context.Context) ([]Team, error) {
-	rows, err := q.db.QueryContext(ctx, listTeams)
+type ListTeamUseRow struct {
+	ID       int64
+	Name     string
+	Version  int64
+	Members  int64
+	Webhooks int64
+}
+
+// Every team, how many members it has and how many webhooks.
+func (q *Queries) ListTeamUse(ctx context.Context) ([]ListTeamUseRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTeamUse)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Team
+	var items []ListTeamUseRow
 	for rows.Next() {
-		var i Team
-		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+		var i ListTeamUseRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Version,
+			&i.Members,
+			&i.Webhooks,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -55,4 +205,66 @@ func (q *Queries) ListTeams(ctx context.Context) ([]Team, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTeams = `-- name: ListTeams :many
+SELECT
+  id, name, created_at, version
+FROM
+  teams
+ORDER BY
+  name COLLATE NOCASE
+`
+
+func (q *Queries) ListTeams(ctx context.Context) ([]Team, error) {
+	rows, err := q.db.QueryContext(ctx, listTeams)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Team
+	for rows.Next() {
+		var i Team
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateTeam = `-- name: UpdateTeam :execrows
+UPDATE teams
+SET
+  name = ?,
+  version = version + 1
+WHERE
+  id = ?
+  AND version = ?
+`
+
+type UpdateTeamParams struct {
+	Name    string
+	ID      int64
+	Version int64
+}
+
+// Changes nothing unless the team is still at the version the form was drawn from.
+func (q *Queries) UpdateTeam(ctx context.Context, arg UpdateTeamParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateTeam, arg.Name, arg.ID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

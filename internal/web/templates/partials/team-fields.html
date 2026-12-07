@@ -1,0 +1,11 @@
+{{ define "team-fields" }}
+{{ $nameError := .Errors.For "name" }}
+<div class="govuk-form-group{{ if $nameError }} govuk-form-group--error{{ end }}">
+  <label class="govuk-label govuk-label--m" for="name">Name</label>
+  <div id="name-hint" class="govuk-hint">For example, Vehicle Testing. Use letters, numbers, spaces and hyphens.</div>
+  {{ if $nameError }}
+  <p id="name-error" class="govuk-error-message"><span class="govuk-visually-hidden">Error:</span> {{ $nameError }}</p>
+  {{ end }}
+  <input class="govuk-input govuk-!-width-two-thirds{{ if $nameError }} govuk-input--error{{ end }}" id="name" name="name" type="text" value="{{ .Name }}" spellcheck="false" autocomplete="off" aria-describedby="name-hint{{ if $nameError }} name-error{{ end }}">
+</div>
+{{ end }}

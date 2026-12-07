@@ -149,6 +149,53 @@ func TestDemoDataLeavesExistingRowsAlone(t *testing.T) {
 	}
 }
 
+// An administrator can rename a team the seed made. The seed runs again at every start,
+// so it must not fail on what it then finds, or the app would not start.
+func TestDemoDataAfterASeededTeamIsRenamed(t *testing.T) {
+	testCases := map[string]struct {
+		renamedTo    string
+		wantTeams    int
+		wantWebhooks int
+	}{
+		// The seed looks for its teams whatever their capitals, so it finds this one.
+		"only its capitals changed": {renamedTo: "mot", wantTeams: 2, wantWebhooks: 5},
+		// It does not find this one, so it makes its team again, with that team's webhooks.
+		"to another name": {renamedTo: "Vehicle Testing", wantTeams: 3, wantWebhooks: 8},
+	}
+
+	for name, testCase := range testCases {
+		t.Run(name, func(t *testing.T) {
+			db := openMigratedDatabase(t)
+			if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+				t.Fatalf("first seed: %v", err)
+			}
+			if _, err := db.ExecContext(t.Context(), "UPDATE teams SET name = ?, version = version + 1 WHERE name = ?", testCase.renamedTo, memberTeam); err != nil {
+				t.Fatalf("rename the team: %v", err)
+			}
+
+			if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+				t.Fatalf("second seed: %v", err)
+			}
+
+			if got := countRows(t, db, "SELECT count(*) FROM teams"); got != testCase.wantTeams {
+				t.Errorf("teams has %d rows, want %d", got, testCase.wantTeams)
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM webhooks"); got != testCase.wantWebhooks {
+				t.Errorf("webhooks has %d rows, want %d", got, testCase.wantWebhooks)
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM teams WHERE name = ? AND version = 2", testCase.renamedTo); got != 1 {
+				t.Error("the renamed team was not left as the administrator named it")
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM users JOIN teams ON teams.id = users.team_id WHERE users.email = ? AND teams.name = ?", MemberEmail, testCase.renamedTo); got != 1 {
+				t.Error("the member is no longer in the team that was renamed")
+			}
+			if got := countRows(t, db, "SELECT count(*) FROM webhooks JOIN teams ON teams.id = webhooks.team_id WHERE teams.name = ?", testCase.renamedTo); got != 3 {
+				t.Errorf("the renamed team has %d webhooks, want the 3 it had", got)
+			}
+		})
+	}
+}
+
 func TestDemoDataAddsNothingWhenItFails(t *testing.T) {
 	db := openMigratedDatabase(t)
 	if _, err := db.ExecContext(t.Context(), "DROP TABLE webhook_events; DROP TABLE webhooks; DROP TABLE audit_log; DROP TABLE users"); err != nil {
