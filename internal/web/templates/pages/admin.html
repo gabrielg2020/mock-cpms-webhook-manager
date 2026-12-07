@@ -5,12 +5,13 @@
   <div class="govuk-grid-column-two-thirds">
     <h1 class="govuk-heading-l">Administration</h1>
     <ul class="govuk-list">
+      <li><a class="govuk-link" href="/admin/teams">Teams</a>: who webhooks belong to</li>
       <li><a class="govuk-link" href="/admin/environments">Environments</a>: where a team can have a webhook, and which of them are production</li>
       <li><a class="govuk-link" href="/admin/event-types">Event types</a>: the events a webhook can be sent</li>
-      <li><a class="govuk-link" href="/admin/audit">Audit log</a>: who added, changed, deleted or tested a webhook, who viewed or rotated a signing secret, and who changed an environment or an event type</li>
+      <li><a class="govuk-link" href="/admin/audit">Audit log</a>: who added, changed, deleted or tested a webhook, who viewed or rotated a signing secret, and who changed a team, an environment or an event type</li>
     </ul>
-    <p class="govuk-body">Administrators will also use these pages to manage teams and the people in them.</p>
-    <div class="govuk-inset-text">Those pages are not available yet. This service is still being built.</div>
+    <p class="govuk-body">Administrators will also use these pages to manage the people in each team.</p>
+    <div class="govuk-inset-text">That page is not available yet. This service is still being built.</div>
   </div>
 </div>
 {{ end }}

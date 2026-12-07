@@ -32,6 +32,9 @@ var auditActions = []auditAction{
 	{Code: auditEventTypeCreated, Label: "Added an event type"},
 	{Code: auditEventTypeUpdated, Label: "Changed an event type"},
 	{Code: auditEventTypeDeleted, Label: "Deleted an event type"},
+	{Code: auditTeamCreated, Label: "Added a team"},
+	{Code: auditTeamUpdated, Label: "Changed a team"},
+	{Code: auditTeamDeleted, Label: "Deleted a team"},
 }
 
 type auditOption struct {
@@ -204,6 +207,15 @@ func auditSubject(entity, detail string) string {
 			return ""
 		}
 		return eventType.Code
+	case entityTeam:
+		var team auditedTeam
+		if err := json.Unmarshal([]byte(detail), &team); err != nil || team.Name == "" {
+			return ""
+		}
+		if team.Was != "" && team.Was != team.Name {
+			return team.Name + ", renamed from " + team.Was
+		}
+		return team.Name
 	default:
 		return ""
 	}
