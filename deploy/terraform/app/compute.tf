@@ -37,6 +37,7 @@ resource "aws_instance" "app" {
     alert_email                       = local.alert_email
     caddy_image                       = local.caddy_image
     caddyfile                         = chomp(file("${path.module}/../../caddy/Caddyfile"))
+    data_volume_id                    = aws_ebs_volume.data.id
   })
 
   metadata_options {

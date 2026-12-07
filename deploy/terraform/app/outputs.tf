@@ -28,6 +28,11 @@ output "instance_id" {
   value       = aws_instance.app.id
 }
 
+output "data_volume_id" {
+  description = "EBS volume that holds the database; its snapshots: aws ec2 describe-snapshots --filters Name=volume-id,Values=<id>"
+  value       = aws_ebs_volume.data.id
+}
+
 output "github_deploy_role_arn" {
   description = "Role the deploy job assumes through GitHub OIDC to roll out an image"
   value       = aws_iam_role.github_deploy.arn
