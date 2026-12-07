@@ -325,6 +325,52 @@ func TestHashWaitsForTheSameSlotsAsACheck(t *testing.T) {
 	}
 }
 
+// Verify is for somebody already signed in. It answers the question and nothing more: a
+// wrong password is not counted, and a locked account is not refused.
+func TestVerifyChecksAPasswordWithoutCountingIt(t *testing.T) {
+	users := knownUser()
+	users.user.LockedUntil = sql.NullString{String: "2026-11-15T12:15:00Z", Valid: true}
+	authenticator, _ := newTestAuthenticator(users)
+	hash := users.user.PasswordHash
+
+	for password, want := range map[string]bool{"correct password": true, "wrong password": false, "": false, "Correct Password": false} {
+		if matches, err := authenticator.Verify(t.Context(), password, hash); err != nil || matches != want {
+			t.Errorf("Verify(%q) = %t (error %v), want %t", password, matches, err, want)
+		}
+	}
+	if users.user.FailedLogins != 0 || users.user.LockedUntil.String != "2026-11-15T12:15:00Z" {
+		t.Error("checking a password counted a failure or changed the lock")
+	}
+	if matches, err := authenticator.Verify(t.Context(), "correct password", "not a hash"); !errors.Is(err, ErrInvalidHash) || matches {
+		t.Errorf("a hash that cannot be read: matches = %t and error = %v, want %v", matches, err, ErrInvalidHash)
+	}
+	if inUse := len(authenticator.slots); inUse != 0 {
+		t.Errorf("slots still in use afterwards = %d, want 0", inUse)
+	}
+}
+
+func TestVerifyWaitsForTheSameSlotsAsASignIn(t *testing.T) {
+	users := knownUser()
+	authenticator, _ := newTestAuthenticator(users)
+	authenticator.maxWait = 10 * time.Millisecond
+	for range cap(authenticator.slots) {
+		authenticator.slots <- struct{}{}
+	}
+
+	if matches, err := authenticator.Verify(t.Context(), "correct password", users.user.PasswordHash); !errors.Is(err, ErrBusy) || matches {
+		t.Errorf("matches = %t and error = %v, want no answer and %v", matches, err, ErrBusy)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if matches, err := authenticator.Verify(ctx, "correct password", users.user.PasswordHash); !errors.Is(err, context.Canceled) || matches {
+		t.Errorf("matches = %t and error = %v, want no answer and %v", matches, err, context.Canceled)
+	}
+	if inUse := len(authenticator.slots); inUse != cap(authenticator.slots) {
+		t.Errorf("slots in use = %d, want the %d that were taken: a refused check must not free one", inUse, cap(authenticator.slots))
+	}
+}
+
 func TestNewSessionKeyIsDifferentEveryTime(t *testing.T) {
 	seen := map[string]bool{}
 	for range 100 {

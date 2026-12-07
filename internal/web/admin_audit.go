@@ -39,6 +39,7 @@ var auditActions = []auditAction{
 	{Code: auditUserUpdated, Label: "Changed a user"},
 	{Code: auditUserDeleted, Label: "Deleted a user"},
 	{Code: auditUserPasswordReset, Label: "Reset a password"},
+	{Code: auditUserPasswordChanged, Label: "Changed their own password"},
 }
 
 type auditOption struct {

@@ -10,6 +10,40 @@ import (
 	"database/sql"
 )
 
+const changeOwnPassword = `-- name: ChangeOwnPassword :execrows
+UPDATE users
+SET
+  password_hash = ?1,
+  session_key = ?2,
+  must_change_password = 0
+WHERE
+  users.id = ?3
+  AND users.password_hash = ?4
+`
+
+type ChangeOwnPasswordParams struct {
+	NewHash     string
+	SessionKey  string
+	ID          int64
+	CurrentHash string
+}
+
+// Replaces nothing unless the password is still the one that was checked. The user has
+// chosen this password themselves, so they no longer have to change it. The new key ends
+// every session they have, apart from the one that is given it.
+func (q *Queries) ChangeOwnPassword(ctx context.Context, arg ChangeOwnPasswordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, changeOwnPassword,
+		arg.NewHash,
+		arg.SessionKey,
+		arg.ID,
+		arg.CurrentHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const clearFailedSignIns = `-- name: ClearFailedSignIns :exec
 UPDATE users
 SET
@@ -133,6 +167,7 @@ SELECT
   users.role,
   users.team_id,
   users.session_key,
+  users.must_change_password,
   teams.name AS team_name
 FROM
   users
@@ -142,13 +177,14 @@ WHERE
 `
 
 type GetSignedInUserRow struct {
-	ID          int64
-	Email       string
-	DisplayName string
-	Role        string
-	TeamID      sql.NullInt64
-	SessionKey  string
-	TeamName    sql.NullString
+	ID                 int64
+	Email              string
+	DisplayName        string
+	Role               string
+	TeamID             sql.NullInt64
+	SessionKey         string
+	MustChangePassword int64
+	TeamName           sql.NullString
 }
 
 func (q *Queries) GetSignedInUser(ctx context.Context, id int64) (GetSignedInUserRow, error) {
@@ -161,6 +197,7 @@ func (q *Queries) GetSignedInUser(ctx context.Context, id int64) (GetSignedInUse
 		&i.Role,
 		&i.TeamID,
 		&i.SessionKey,
+		&i.MustChangePassword,
 		&i.TeamName,
 	)
 	return i, err
@@ -240,6 +277,22 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.SessionKey,
 	)
 	return i, err
+}
+
+const getUserPasswordHash = `-- name: GetUserPasswordHash :one
+SELECT
+  password_hash
+FROM
+  users
+WHERE
+  id = ?
+`
+
+func (q *Queries) GetUserPasswordHash(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserPasswordHash, id)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const listUsers = `-- name: ListUsers :many

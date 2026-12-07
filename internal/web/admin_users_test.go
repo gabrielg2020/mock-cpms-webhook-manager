@@ -296,8 +296,9 @@ func TestAnAdminAddsAMember(t *testing.T) {
 	}
 
 	// The new user can sign in with the temporary password, whatever capitals they type
-	// their address in, and sees their own team's webhooks.
+	// their address in. Once they have chosen their own, they see their team's webhooks.
 	starter := signIn(t, routes, "NEW.starter@example.com", temporaryPassword)
+	starter = choosePassword(t, routes, starter, temporaryPassword, chosenPassword)
 	webhooks := send(t, routes, http.MethodGet, "/webhooks", nil, starter).Body.String()
 	if !strings.Contains(webhooks, memberTeamURLs[0]) || strings.Contains(webhooks, otherTeamURLs[0]) {
 		t.Error("the new member does not see their team's webhooks, or sees another team's")
@@ -344,6 +345,7 @@ func TestAnAdminAddsAnAdministrator(t *testing.T) {
 	}
 
 	created := signIn(t, routes, "with.team@example.com", temporaryPassword)
+	created = choosePassword(t, routes, created, temporaryPassword, chosenPassword)
 	if response := send(t, routes, http.MethodGet, usersPath, nil, created); response.Code != http.StatusOK {
 		t.Errorf("the new administrator opening the users page: status = %d, want 200", response.Code)
 	}
@@ -2319,13 +2321,18 @@ func TestAuditSubjectForAUser(t *testing.T) {
 	}
 }
 
-// fixedHasher answers every request for a hash with the same error.
+// fixedHasher answers every request for a hash, and every check of a password, with the
+// same error.
 type fixedHasher struct {
 	err error
 }
 
 func (hasher fixedHasher) Hash(context.Context, string) (string, error) {
 	return "", hasher.err
+}
+
+func (hasher fixedHasher) Verify(context.Context, string, string) (bool, error) {
+	return false, hasher.err
 }
 
 // Making a hash waits for the same slots as checking a password at sign-in. When none

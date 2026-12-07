@@ -13,12 +13,32 @@ SELECT
   users.role,
   users.team_id,
   users.session_key,
+  users.must_change_password,
   teams.name AS team_name
 FROM
   users
   LEFT JOIN teams ON teams.id = users.team_id
 WHERE
   users.id = ?;
+-- name: GetUserPasswordHash :one
+SELECT
+  password_hash
+FROM
+  users
+WHERE
+  id = ?;
+-- name: ChangeOwnPassword :execrows
+-- Replaces nothing unless the password is still the one that was checked. The user has
+-- chosen this password themselves, so they no longer have to change it. The new key ends
+-- every session they have, apart from the one that is given it.
+UPDATE users
+SET
+  password_hash = sqlc.arg(new_hash),
+  session_key = sqlc.arg(session_key),
+  must_change_password = 0
+WHERE
+  users.id = sqlc.arg(id)
+  AND users.password_hash = sqlc.arg(current_hash);
 -- name: CountFailedSignIn :one
 UPDATE users
 SET

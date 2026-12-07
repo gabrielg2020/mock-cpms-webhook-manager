@@ -121,8 +121,32 @@ func seedWebhook(ctx context.Context, queries *store.Queries, secrets *secretbox
 	return nil
 }
 
-// DemoData adds whatever demo data is missing and leaves existing rows alone, therefore
-// safe to run on every start. It runs one transaction.
+// restoreDemoAccount puts a demo account that is already there back on the configured
+// password, if it is on another one or has been told to change it. The demo accounts are
+// shared, and anyone signed in to one can change its password, which would lock everyone
+// else out of it. A restart undoes that. An account on the configured password is left
+// exactly as it is, so whoever is signed in to it stays signed in.
+func restoreDemoAccount(ctx context.Context, queries *store.Queries, seeded store.SeedUserParams, password string) error {
+	stored, err := queries.GetUserByEmail(ctx, seeded.Email)
+	if err != nil {
+		return err
+	}
+
+	// A hash that cannot be read is not a hash of the configured password.
+	matches, _ := auth.VerifyPassword(password, stored.PasswordHash)
+	if matches && stored.MustChangePassword == 0 {
+		return nil
+	}
+	return queries.RestoreSeededUser(ctx, store.RestoreSeededUserParams{
+		PasswordHash: seeded.PasswordHash,
+		SessionKey:   seeded.SessionKey,
+		Email:        seeded.Email,
+	})
+}
+
+// DemoData adds whatever demo data is missing and leaves existing rows alone, apart from
+// the passwords of the demo accounts, which it puts back. It is therefore safe to run
+// on every start. It runs one transaction.
 //
 // With a receiver, the member team's dev01 webhook is created pointing at it and holding
 // its secret, so that a test event sent from that webhook is one the receiver accepts.
@@ -187,12 +211,21 @@ func DemoData(ctx context.Context, db *sql.DB, passwords Passwords, receiver Rec
 			TeamID:       sql.NullInt64{Int64: other.ID, Valid: true},
 		})
 	}
+	configured := map[string]string{AdminEmail: passwords.Admin, MemberEmail: passwords.Member, Member2Email: passwords.Member2}
 	for _, user := range users {
-		// The key matters only for a user who is added now. One who is already there
-		// keeps theirs, and stays signed in.
+		// The key is for a user who is added now, or put back on the configured
+		// password. One who is already there and needs neither keeps theirs, and stays
+		// signed in.
 		user.SessionKey = auth.NewSessionKey()
-		if err := queries.SeedUser(ctx, user); err != nil {
+		added, err := queries.SeedUser(ctx, user)
+		if err != nil {
 			return fmt.Errorf("seed user %s: %w", user.Email, err)
+		}
+		if added == 1 {
+			continue
+		}
+		if err := restoreDemoAccount(ctx, queries, user, configured[user.Email]); err != nil {
+			return fmt.Errorf("restore user %s: %w", user.Email, err)
 		}
 	}
 

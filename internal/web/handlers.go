@@ -2,8 +2,12 @@ package web
 
 import "net/http"
 
+type homePage struct {
+	Notice string
+}
+
 func (app *Application) home(w http.ResponseWriter, r *http.Request) {
-	app.render(w, r, http.StatusOK, "home", nil)
+	app.render(w, r, http.StatusOK, "home", homePage{Notice: app.sessions.PopString(r.Context(), sessionNotice)})
 }
 
 func (app *Application) notFound(w http.ResponseWriter, r *http.Request) {

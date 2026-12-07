@@ -148,7 +148,10 @@ func TestDemoDataAddsTheSecondMemberToADatabaseSeededWithoutOne(t *testing.T) {
 	}
 }
 
-func TestDemoDataLeavesAnExistingSecondMemberAlone(t *testing.T) {
+// The second member is a demo account like the other two. A later start leaves everything
+// about it alone apart from its password, which is put back to the configured one. With no
+// password configured for it, the seed does not touch the account at all.
+func TestDemoDataLeavesAnExistingSecondMemberAloneApartFromItsPassword(t *testing.T) {
 	db := openMigratedDatabase(t)
 	if err := DemoData(t.Context(), db, passwordsWithSecondMember, Receiver{}, newTestSecrets(t, 1)); err != nil {
 		t.Fatalf("first seed: %v", err)
@@ -156,11 +159,11 @@ func TestDemoDataLeavesAnExistingSecondMemberAlone(t *testing.T) {
 	execute(t, db, "UPDATE users SET display_name = 'Renamed' WHERE email = ?", Member2Email)
 	before := findMember(t, db, Member2Email)
 
-	laterStarts := map[string]Passwords{
-		"with another password for the second member": {Admin: testPasswords.Admin, Member: testPasswords.Member, Member2: "another-second-member-password"},
-		"with no password for the second member":      testPasswords,
+	nothingToPutBack := map[string]Passwords{
+		"with the same password for the second member": passwordsWithSecondMember,
+		"with no password for the second member":       testPasswords,
 	}
-	for name, passwords := range laterStarts {
+	for name, passwords := range nothingToPutBack {
 		if err := DemoData(t.Context(), db, passwords, Receiver{}, newTestSecrets(t, 1)); err != nil {
 			t.Fatalf("seed %s: %v", name, err)
 		}
@@ -171,6 +174,29 @@ func TestDemoDataLeavesAnExistingSecondMemberAlone(t *testing.T) {
 		if got := countRows(t, db, "SELECT count(*) FROM users"); got != 3 {
 			t.Errorf("users has %d rows after seeding %s, want 3", got, name)
 		}
+	}
+
+	// Somebody signed in to the account chooses another password.
+	chosen := auth.HashPassword("a password somebody chose")
+	execute(t, db, "UPDATE users SET password_hash = ? WHERE email = ?", chosen, Member2Email)
+
+	if err := DemoData(t.Context(), db, testPasswords, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("seed with no password for the second member: %v", err)
+	}
+	if after := findMember(t, db, Member2Email); after.passwordHash != chosen {
+		t.Error("a seed with no password for the second member replaced the password somebody chose")
+	}
+
+	if err := DemoData(t.Context(), db, passwordsWithSecondMember, Receiver{}, newTestSecrets(t, 1)); err != nil {
+		t.Fatalf("seed with the configured password: %v", err)
+	}
+	after := findMember(t, db, Member2Email)
+	if !passwordMatches(t, passwordsWithSecondMember.Member2, after.passwordHash) {
+		t.Error("the second member was not put back on the configured password")
+	}
+	after.passwordHash = before.passwordHash
+	if after != before {
+		t.Errorf("putting the password back changed more than the password: %+v, want %+v", after, before)
 	}
 }
 
