@@ -76,9 +76,15 @@ func (app *Application) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A new token at sign-in makes any token from before it worthless, which stops
-	// an attacker who planted or saw the old one (session fixation).
-	if err := app.sessions.RenewToken(r.Context()); err != nil {
+	// Sign-in starts a new session. Whatever the old one held is dropped, so a message
+	// left for whoever used it before is not shown to this user. A new token then makes
+	// any token from before sign-in worthless, which stops an attacker who planted or
+	// saw the old one (session fixation).
+	err = app.sessions.Clear(r.Context())
+	if err == nil {
+		err = app.sessions.RenewToken(r.Context())
+	}
+	if err != nil {
 		app.serverError(w, r, err)
 		return
 	}

@@ -84,9 +84,10 @@ func (app *Application) webhookUpdate(w http.ResponseWriter, r *http.Request) {
 	// like any other form that is out of date.
 	version, _ := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)
 
-	form := readWebhookForm(r.PostForm, eventTypes, app.destinationCheck(r))
+	checkURL, overLimit := app.countedDestinationCheck(w, r)
+	form := readWebhookForm(r.PostForm, eventTypes, checkURL)
 	if form.Errors.Any() {
-		app.render(w, r, http.StatusUnprocessableEntity, "webhook-edit", webhookEditPage{Webhook: summaryOf(row), Version: version, Form: form})
+		app.render(w, r, formProblemStatus(overLimit), "webhook-edit", webhookEditPage{Webhook: summaryOf(row), Version: version, Form: form})
 		return
 	}
 

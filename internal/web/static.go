@@ -34,8 +34,10 @@ func (app *Application) staticFiles() http.Handler {
 	files := http.StripPrefix(app.staticPath+"/", http.FileServerFS(app.static))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The file server would otherwise answer a folder path with a list of its files.
-		if strings.HasSuffix(r.URL.Path, "/") {
+		// Only a file that is there is passed to the file server. Left to itself it answers
+		// a folder with a list of its files, and a name it cannot read with a 500.
+		name := strings.TrimPrefix(r.URL.Path, app.staticPath+"/")
+		if file, err := fs.Stat(app.static, name); err != nil || file.IsDir() {
 			app.notFound(w, r)
 			return
 		}
