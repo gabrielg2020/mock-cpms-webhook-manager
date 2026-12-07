@@ -294,7 +294,7 @@ JOIN teams
 JOIN environments
   ON environments.id = webhooks.environment_id
 ORDER BY
-  teams.name,
+  teams.name COLLATE NOCASE,
   environments.sort_order,
   environments.name
 `
@@ -358,7 +358,7 @@ JOIN environments
 WHERE
   webhooks.team_id = ?
 ORDER BY
-  teams.name,
+  teams.name COLLATE NOCASE,
   environments.sort_order,
   environments.name
 `
