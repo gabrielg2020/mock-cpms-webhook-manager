@@ -88,6 +88,14 @@ jobs:
           name: coverage
           path: coverage.out
 
+      - name: Fuzz the destination URL and address checks
+        run: |
+          # The tests above ran each target on its saved inputs. This makes up new inputs for
+          # 30 seconds a target, without the race detector, which would leave time for far
+          # fewer of them. go test fuzzes one target of one package at a time.
+          go test -run='^$' -fuzz='^FuzzParseDestination$' -fuzztime=30s ./internal/webhook/
+          go test -run='^$' -fuzz='^FuzzIsPublicAddress$' -fuzztime=30s ./internal/webhook/
+
   vulncheck:
     name: Vulnerability check
     runs-on: ubuntu-latest
@@ -324,10 +332,44 @@ jobs:
             exit 1
           fi
 
+  dynamic-scan:
+    name: Dynamic scan
+    runs-on: ubuntu-latest
+    # A scan that hangs must not hold a runner for the six hours a job is allowed by default.
+    timeout-minutes: 15
+    env:
+      IMAGE: mock-cpms-webhook-manager:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The same build as the Container job, from the layers that job saves, so the two run side by side.
+      - name: Build image for the runner (amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+
+      - name: Scan the running container with the OWASP ZAP baseline
+        run: bash .github/scripts/zap-baseline.sh "$IMAGE" zap-reports
+
+      - name: Upload the ZAP reports
+        if: always() && hashFiles('zap-reports/**') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-reports
+          path: zap-reports
+
   report:
     name: Report
     if: always() && github.event_name == 'pull_request'
-    needs: [lint, test, vulncheck, workflow-lint, container, terraform, caddy, assets, queries]
+    needs: [lint, test, vulncheck, workflow-lint, container, terraform, caddy, assets, queries, dynamic-scan]
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -350,6 +392,7 @@ jobs:
           CADDY_RESULT: ${{ needs.caddy.result }}
           ASSETS_RESULT: ${{ needs.assets.result }}
           QUERIES_RESULT: ${{ needs.queries.result }}
+          DYNAMIC_SCAN_RESULT: ${{ needs.dynamic-scan.result }}
         run: |
           icon() {
             case "$1" in
@@ -374,6 +417,7 @@ jobs:
           | Caddy | $(icon "$CADDY_RESULT") ${CADDY_RESULT} | fmt, validate |
           | Assets | $(icon "$ASSETS_RESULT") ${ASSETS_RESULT} | Stylesheet and script match their source |
           | Queries | $(icon "$QUERIES_RESULT") ${QUERIES_RESULT} | Generated query code matches the SQL |
+          | Dynamic scan | $(icon "$DYNAMIC_SCAN_RESULT") ${DYNAMIC_SCAN_RESULT} | OWASP ZAP baseline, signed out and signed in as an admin |
 
           [View the full run](${RUN_URL})
           EOF

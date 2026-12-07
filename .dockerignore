@@ -1,5 +1,6 @@
 .git
 .github
+.zap
 deploy
 *.md
 node_modules
