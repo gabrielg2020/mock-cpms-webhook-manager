@@ -1,0 +1,94 @@
+# What the pipeline asks OWASP ZAP to do, and the alerts it has been told to accept.
+# It follows the plan ZAP's own baseline script writes (follow every link, then judge what
+# came back, without attacking anything), with two changes: forms that change something are
+# not submitted, and a mistake in this file stops the scan before it sends a request.
+# .github/scripts/zap-baseline.sh runs it twice: signed out, then signed in as the demo admin.
+env:
+  contexts:
+    - name: manager
+      urls:
+        - ${ZAP_TARGET}
+  parameters:
+    failOnError: true
+    # ZAP only warns about a key it does not recognise and carries on with its own default,
+    # which for postForm is to submit every form it finds.
+    failOnWarning: true
+    progressToStdout: true
+
+jobs:
+  - type: spider
+    parameters:
+      maxDuration: 1
+      # Signed in as an admin, the pages hold forms that delete, rotate secrets and send
+      # test events. Links are followed and search forms (GET) are submitted, nothing else.
+      postForm: false
+
+  - type: passiveScan-wait
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: report.html
+      reportTitle: ZAP baseline scan
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: report.json
+      reportTitle: ZAP baseline scan
+
+  - type: report
+    parameters:
+      template: traditional-md
+      reportDir: /zap/wrk
+      reportFile: report.md
+      reportTitle: ZAP baseline scan
+
+  # An alert from any rule that is not listed here fails the build. A rule that is listed
+  # is accepted on every page, so its reason has to hold for every page.
+  # IGNORE: what ZAP reports is not a weakness in this application.
+  # INFO: it is true, and intended on the one page the reason names. Its count is printed
+  # on every run, so a second page showing it can be noticed.
+  - type: outputSummary
+    parameters:
+      # Long would also print the rules that passed and the pages behind each alert, but in
+      # ZAP 2.17.1 it now and then stops the scan with an error, when an alert has lost the
+      # page it was raised on (OutputSummaryJob.java:336). The pages are in the reports.
+      format: Short
+      summaryFile: /zap/wrk/summary.json
+    rules:
+      - id: 10202 # Absence of Anti-CSRF Tokens
+        action: IGNORE
+        customMessage: >-
+          Forms carry no token because a POST from another site is refused before it reaches
+          a handler (http.CrossOriginProtection checks Sec-Fetch-Site, then Origin), and the
+          session cookie is SameSite=Lax. ZAP only looks for a token field.
+
+      - id: 10112 # Session Management Response Identified
+        action: IGNORE
+        customMessage: >-
+          This tells the person running ZAP which cookie holds the session. It is advice on
+          setting ZAP up, not a weakness.
+
+      - id: 10096 # Timestamp Disclosure - Unix
+        action: IGNORE
+        customMessage: >-
+          The number is part of a line-height in the GOV.UK Frontend stylesheet
+          (1.1904761905), not a time. A time on a page would give nothing away either:
+          the pages show when things happened on purpose.
+
+      - id: 10031 # User Controllable HTML Element Attribute (Potential XSS)
+        action: INFO
+        customMessage: >-
+          A filter on a list shows the chosen value as the selected option; the audit log's
+          action filter is one. Each accepts only a value from a fixed list (anything else is
+          a 404), and the template escapes it. A filter added later has to do the same.
+
+      - id: 2 # Private IP Disclosure
+        action: INFO
+        customMessage: >-
+          The audit log shows admins the address each action came from. In this scan that is
+          ZAP's own address on Docker's private network; on the live site it is the
+          visitor's public address.
