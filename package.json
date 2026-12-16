@@ -10,6 +10,6 @@
   "devDependencies": {
     "govuk-frontend": "6.6.0",
     "htmx.org": "2.0.11",
-    "sass": "1.108.2"
+    "sass": "1.109.0"
   }
 }
